@@ -9,7 +9,7 @@ BASE = "https://russia.superjob.ru"
 
 
 def search(query, salary_from=None, exclude_no_salary=False, region=None,
-           on_progress=None, max_pages=12, detail_limit=0):
+           on_progress=None, max_pages=30, detail_limit=0):
     items = []
     for page in range(1, max_pages + 1):
         url = BASE + "/vacancy/search/?" + urllib.parse.urlencode({"keywords": query, "page": page})

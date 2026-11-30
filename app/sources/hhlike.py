@@ -1,65 +1,105 @@
+import json
 import re
 import time
 import urllib.parse
+import urllib.request
 
-from app.sources.common import EMAIL_RE, finalize, fetch, strip_tags
+from app.sources.common import EMAIL_RE, UA, finalize, fetch, strip_tags
 
 
 class Source:
-    def __init__(self, name, base):
+    def __init__(self, name, base, sweep=False):
         self.name = name
         self.base = base
+        self.sweep = sweep
+        self._areas = None
+
+    def areas(self):
+        """Все регионы России: поиск отдаёт максимум 40 страниц по 20 карточек,
+        поэтому один и тот же запрос гоняем по регионам и склеиваем."""
+        if self._areas is None:
+            try:
+                req = urllib.request.Request("https://api.hh.ru/areas/113",
+                                             headers={"User-Agent": UA})
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    data = json.loads(r.read().decode("utf-8", "ignore"))
+                self._areas = [a["id"] for a in data.get("areas", [])]
+            except Exception:
+                self._areas = []
+        return self._areas
 
     def search(self, query, salary_from=None, exclude_no_salary=False, region=None,
-               on_progress=None, max_pages=20, detail_limit=60):
-        items = []
-        for page in range(max_pages):
-            params = {"text": query, "items_on_page": "50", "page": str(page)}
-            if region and region.get("area"):
-                params["area"] = region["area"]
-            if salary_from:
-                params["salary"] = str(salary_from)
-            if exclude_no_salary:
-                params["only_with_salary"] = "true"
-            url = self.base + "/search/vacancy?" + urllib.parse.urlencode(params)
-            try:
-                page_html = fetch(url)
-            except Exception as e:
-                if not items:
-                    raise RuntimeError("%s недоступен: %s" % (self.name, e)) from e
+               on_progress=None, max_pages=40, detail_limit=100, budget=600):
+        items, seen, requests = [], set(), 0
+        if region and region.get("area"):
+            area_ids = [region["area"]]
+        elif self.sweep:
+            area_ids = [None] + self.areas()
+        else:
+            area_ids = [None]
+
+        for area in area_ids:
+            if requests >= budget:
                 break
-            blocks = page_html.split('data-qa="vacancy-serp__vacancy"')
-            if len(blocks) <= 1:
-                break
-            before = len(items)
-            for block in blocks[1:]:
-                link = re.search(r'href="(https?://[^"]*/vacancy/\d+[^"]*)"', block)
-                if not link:
-                    link = re.search(r'href="(/vacancy/\d+[^"]*)"', block)
-                    if not link:
+            pages = max_pages if area in (None, "1", "2") else 10
+            got_here = 0
+            for page in range(pages):
+                if requests >= budget:
+                    break
+                params = {"text": query, "items_on_page": "50", "page": str(page)}
+                if area:
+                    params["area"] = area
+                if salary_from:
+                    params["salary"] = str(salary_from)
+                if exclude_no_salary:
+                    params["only_with_salary"] = "true"
+                url = self.base + "/search/vacancy?" + urllib.parse.urlencode(params)
+                requests += 1
+                try:
+                    page_html = fetch(url)
+                except Exception as e:
+                    if not items:
+                        raise RuntimeError("%s недоступен: %s" % (self.name, e)) from e
+                    break
+                blocks = page_html.split('data-qa="vacancy-serp__vacancy"')
+                if len(blocks) <= 1:
+                    break
+                new = 0
+                for block in blocks[1:]:
+                    link = re.search(r'href="(https?://[^"]*/vacancy/\d+[^"]*)"', block)
+                    if link:
+                        url_v = link.group(1).split("?")[0]
+                    else:
+                        link = re.search(r'href="(/vacancy/\d+[^"]*)"', block)
+                        if not link:
+                            continue
+                        url_v = self.base + link.group(1).split("?")[0]
+                    if url_v in seen:
                         continue
-                    url_v = self.base + link.group(1).split("?")[0]
-                else:
-                    url_v = link.group(1).split("?")[0]
-                tmatch = re.search(r'data-qa="serp-item__title-text"[^>]*>(.*?)</span>', block, re.S)
-                title = strip_tags(tmatch.group(1)) if tmatch else ""
-                if not title:
-                    continue
-                ematch = re.search(r'data-qa="vacancy-serp__vacancy-employer-text"[^>]*>(.*?)</span>', block, re.S)
-                amatch = re.search(r'data-qa="vacancy-serp__vacancy-address"[^>]*>(.*?)</span>', block, re.S)
-                lo, hi, cur = salary_from_block(block)
-                items.append({
-                    "source": self.name, "url": url_v, "title": title,
-                    "company": strip_tags(ematch.group(1)) if ematch else "",
-                    "salary_min": lo, "salary_max": hi, "currency": cur,
-                    "region": strip_tags(amatch.group(1)) if amatch else None,
-                    "email": None, "description": "", "skills": [], "published_at": None,
-                })
+                    tmatch = re.search(r'data-qa="serp-item__title-text"[^>]*>(.*?)</span>', block, re.S)
+                    title = strip_tags(tmatch.group(1)) if tmatch else ""
+                    if not title:
+                        continue
+                    seen.add(url_v)
+                    new += 1
+                    ematch = re.search(r'data-qa="vacancy-serp__vacancy-employer-text"[^>]*>(.*?)</span>', block, re.S)
+                    amatch = re.search(r'data-qa="vacancy-serp__vacancy-address"[^>]*>(.*?)</span>', block, re.S)
+                    lo, hi, cur = salary_from_block(block)
+                    items.append({
+                        "source": self.name, "url": url_v, "title": title,
+                        "company": strip_tags(ematch.group(1)) if ematch else "",
+                        "salary_min": lo, "salary_max": hi, "currency": cur,
+                        "region": strip_tags(amatch.group(1)) if amatch else None,
+                        "email": None, "description": "", "skills": [], "published_at": None,
+                    })
+                got_here += new
+                if on_progress:
+                    on_progress(len(items), "найдено %d" % len(items))
+                if new == 0:
+                    break
+                time.sleep(0.2)
             if on_progress:
-                on_progress(len(items), "страница %d" % (page + 1))
-            if len(items) == before:
-                break
-            time.sleep(0.25)
+                on_progress(len(items), "найдено %d" % len(items))
 
         items = finalize(items, salary_from, exclude_no_salary, region and region.get("name"))
         if on_progress:
@@ -80,7 +120,7 @@ class Source:
                 it["email"] = em.group(0)
             if on_progress and i % 10 == 0:
                 on_progress(len(items), "детали %d/%d" % (i + 1, min(detail_limit, len(items))))
-            time.sleep(0.3)
+            time.sleep(0.25)
         return items
 
 
@@ -108,12 +148,12 @@ def salary_from_block(block):
         return None, None, cur
     if len(nums) >= 2:
         return min(nums[0], nums[1]), max(nums[0], nums[1]), cur
-    i = block.find("<data value=")
+    i = start
     lead = strip_tags(block[max(0, i - 60):i])[-30:] if i > 0 else ""
     if "до" in lead.lower():
         return None, nums[0], cur
     return nums[0], None, cur
 
 
-hh = Source("hh.ru", "https://hh.ru")
-zarplata = Source("zarplata.ru", "https://zarplata.ru")
+hh = Source("hh.ru", "https://hh.ru", sweep=True)
+zarplata = Source("zarplata.ru", "https://zarplata.ru", sweep=False)
