@@ -58,14 +58,40 @@ def parse_salary(text):
         cur = "USD"
     elif "€" in t or "eur" in t.lower():
         cur = "EUR"
-    # почасовые ставки приводим к месяцу, иначе они ломают статистику
-    if re.search(r"(/|за|в)\s*час", t, re.I):
-        lo = int(lo * 160) if lo else None
-        hi = int(hi * 160) if hi else None
-    elif re.search(r"(/|за|в)\s*(день|смену)", t, re.I):
-        lo = int(lo * 21) if lo else None
-        hi = int(hi * 21) if hi else None
+    # почасовые и дневные ставки не сравнимы с месячными окладами — считаем,
+    # что зарплата не указана, иначе статистика уезжает
+    if re.search(r"(/|за|в)\s*(час|день|смену)", t, re.I):
+        return None, None, cur
     return lo, hi, cur
+
+
+def parse_salary_intl(text):
+    """Зарплата в местном формате: '70.000 - 90.000 RSD', '45.000 ₺'.
+    Ищем только рядом с валютой, иначе в числа попадают даты и id."""
+    if not text:
+        return None, None, None
+    t = htmllib.unescape(text).replace("\xa0", " ")
+    marker = re.search(r"RSD|din\.?|EUR|€|₺|TL\b|TRY", t, re.I)
+    if not marker:
+        return None, None, None
+    window = t[max(0, marker.start() - 45):marker.start()]
+    nums = []
+    for raw in re.findall(r"\d[\d.,\s]{2,}", window):
+        cleaned = raw.strip().replace(" ", "").replace(",", "").replace(".", "")
+        if cleaned.isdigit() and len(cleaned) >= 4:
+            nums.append(int(cleaned))
+    if not nums:
+        return None, None, None
+    token = marker.group(0).upper()
+    if token.startswith("RSD") or token.startswith("DIN"):
+        cur = "RSD"
+    elif token.startswith("EUR") or token == "€":
+        cur = "EUR"
+    else:
+        cur = "TRY"
+    if len(nums) >= 2:
+        return min(nums[0], nums[1]), max(nums[0], nums[1]), cur
+    return nums[0], None, cur
 
 
 def email_in(text):

@@ -4,24 +4,39 @@ import traceback
 
 from app import store
 
+# ключ -> (модуль, страна)
 SOURCES = {
-    "hh": "app.sources.hh",
-    "zarplata": "app.sources.zarplata",
-    "habr": "app.sources.habr",
-    "superjob": "app.sources.superjob",
-    "rabota": "app.sources.rabota",
+    "hh": ("app.sources.hh", "RU"),
+    "zarplata": ("app.sources.zarplata", "RU"),
+    "habr": ("app.sources.habr", "RU"),
+    "superjob": ("app.sources.superjob", "RU"),
+    "rabota": ("app.sources.rabota", "RU"),
+    "infostud": ("app.sources.serbia", "RS"),
+    "isbul": ("app.sources.turkey", "TR"),
 }
+
+# зоны -> страны
+ZONES = {"CIS": ["RU"], "EU": ["RS"], "AM": []}
 
 
 def available_sources():
     out = []
-    for key, mod in SOURCES.items():
+    for key, (mod, country) in SOURCES.items():
         try:
             m = importlib.import_module(mod)
-            out.append({"key": key, "name": m.NAME})
+            out.append({"key": key, "name": m.NAME, "country": country})
         except Exception:
             continue
     return out
+
+
+def allowed_countries(region):
+    if not region:
+        return None
+    code = region.get("code")
+    if code in ZONES:
+        return ZONES[code]
+    return [code]
 
 
 def run_collection(cid):
@@ -30,6 +45,7 @@ def run_collection(cid):
         return
     keys = json.loads(col["sources"])
     region = json.loads(col["region"]) if col.get("region") else None
+    allowed = allowed_countries(region)
     query = col["query"]
     salary_from = col["salary_from"]
     exclude = bool(col["exclude_no_salary"])
@@ -37,13 +53,15 @@ def run_collection(cid):
     errors = []
     try:
         for key in keys:
-            mod = importlib.import_module(SOURCES[key])
+            mod_path, country = SOURCES[key]
+            if allowed is not None and country not in allowed:
+                continue
+            mod = importlib.import_module(mod_path)
             name = mod.NAME
             store.set_status(cid, "running", progress="%s: поиск" % name)
 
             def progress(found, note, _n=name):
-                store.set_status(cid, "running",
-                                 progress="%s: %s" % (_n, note))
+                store.set_status(cid, "running", progress="%s: %s" % (_n, note))
 
             try:
                 items = mod.search(query, salary_from=salary_from,

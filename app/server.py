@@ -95,6 +95,17 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             return self.send_json({"error": str(e)}, 500)
 
+    def do_DELETE(self):
+        u = urlparse(self.path)
+        m = re.fullmatch(r"/api/collections/(\d+)", u.path)
+        if not m:
+            return self.send_json({"error": "not found"}, 404)
+        try:
+            store.delete_collection(int(m.group(1)))
+            return self.send_json({"deleted": int(m.group(1))})
+        except Exception as e:
+            return self.send_json({"error": str(e)}, 500)
+
     def do_POST(self):
         u = urlparse(self.path)
         length = int(self.headers.get("Content-Length") or 0)

@@ -31,17 +31,30 @@
         </label>
         <p class="hint">Каждая площадка ищет по-своему: где-то по названию вакансии, где-то по тексту, где-то по навыкам. Так и должно быть.</p>
         <label class="field">
-          <span>Регион (необязательно)</span>
+          <span>Откуда собирать</span>
           <select id="f-region">
-            <option value="">Вся Россия</option>
-            <option value="1">Москва</option>
-            <option value="2">Санкт-Петербург</option>
-            <option value="3">Екатеринбург</option>
-            <option value="4">Новосибирск</option>
-            <option value="88">Казань</option>
-            <option value="66">Нижний Новгород</option>
-            <option value="53">Краснодар</option>
-            <option value="76">Ростов-на-Дону</option>
+            <optgroup label="Россия">
+              <option value="RU">Вся Россия</option>
+              <option value="RU:1">Москва</option>
+              <option value="RU:2">Санкт-Петербург</option>
+              <option value="RU:3">Екатеринбург</option>
+              <option value="RU:4">Новосибирск</option>
+              <option value="RU:88">Казань</option>
+              <option value="RU:66">Нижний Новгород</option>
+              <option value="RU:53">Краснодар</option>
+              <option value="RU:76">Ростов-на-Дону</option>
+            </optgroup>
+            <optgroup label="Сербия">
+              <option value="RS">Вся Сербия</option>
+            </optgroup>
+            <optgroup label="Турция">
+              <option value="TR">Вся Турция</option>
+            </optgroup>
+            <optgroup label="Зоны">
+              <option value="CIS">СНГ (все площадки России)</option>
+              <option value="EU">ЕС (все площадки Сербии)</option>
+              <option value="AM">Америка</option>
+            </optgroup>
           </select>
         </label>
         <div class="row2">

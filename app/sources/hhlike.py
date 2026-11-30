@@ -100,6 +100,12 @@ def salary_from_block(block):
     nums = [int(n) for n in re.findall(r'<data value="(\d{4,})">', block)]
     if not nums:
         return None, None, None
+    start = block.find("<data value=")
+    near = strip_tags(block[start:start + 400]) if start > 0 else ""
+    # почасовые ставки не сравнимы с месячными окладами — считаем, что зарплата
+    # не указана, иначе статистика уезжает
+    if re.search(r"(за|/|в)\s*час", near, re.I):
+        return None, None, cur
     if len(nums) >= 2:
         return min(nums[0], nums[1]), max(nums[0], nums[1]), cur
     i = block.find("<data value=")

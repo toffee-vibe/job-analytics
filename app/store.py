@@ -131,6 +131,17 @@ def get_collection(cid):
     return dict(row) if row else None
 
 
+def delete_collection(cid):
+    with _lock:
+        c = db()
+        c.execute("DELETE FROM vacancies WHERE collection_id=?", (cid,))
+        c.execute("DELETE FROM collections WHERE id=?", (cid,))
+        c.commit()
+        # возвращаем освободившееся место файлу
+        c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        c.execute("VACUUM")
+
+
 def vacancies(cid, f):
     sql = "SELECT * FROM vacancies WHERE collection_id=?"
     args = [cid]
@@ -184,9 +195,10 @@ def percentile(sorted_vals, p):
 def analysis(cid, f):
     rows = vacancies(cid, f)
     # в статистику идут только рублёвые зарплаты: иначе доллары и евро ломают медиану
+    # нижняя отсечка: почасовка и подработки пролезают как "месячные" и ломают минимум
     sal = sorted(x for r in rows
                  if (r.get("currency") or "RUB") == "RUB"
-                 for x in [midpoint(r)] if x)
+                 for x in [midpoint(r)] if x and x >= 15000)
     tags = {}
     for r in rows:
         for t in r["skills"]:

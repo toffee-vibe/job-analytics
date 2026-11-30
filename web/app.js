@@ -59,7 +59,8 @@ function renderCollectionsList(target) {
     const active = state.tab !== "collection" && c.id === state.currentId ? " active" : "";
     return '<div class="crow' + active + '" data-id="' + c.id + '">' +
       '<div class="line1"><span class="name">' + esc(c.title) + '</span>' +
-      '<span class="chip ' + c.status + '">' + (statusLabel[c.status] || c.status) + "</span></div>" +
+      '<span class="right"><span class="chip ' + c.status + '">' + (statusLabel[c.status] || c.status) + "</span>" +
+      '<button class="del" data-del="' + c.id + '" title="удалить сбор и его вакансии">✕</button></span></div>' +
       '<div class="q">' + esc(c.query) + " · найдено: " + c.found + "</div>" +
       (c.progress && c.status === "running" ? '<div class="prog">' + esc(c.progress) + "</div>" : "") +
       (c.status === "failed" && c.error ? '<div class="prog" style="color:#f87171">' + esc(c.error.slice(0, 160)) + "</div>" : "") +
@@ -74,6 +75,25 @@ function renderRail(target) {
       '<div class="item' + (c.id === state.currentId ? " active" : "") + '" data-id="' + c.id + '">' +
       "<span>" + esc(c.title) + "</span><small>" + c.found + "</small></div>").join("")
     : '<p class="empty">Сборов нет. Сначала собери.</p>';
+}
+
+function allowedCountries(value) {
+  if (!value) return null;
+  if (value === "CIS") return ["RU"];
+  if (value === "EU") return ["RS"];
+  if (value === "AM") return [];
+  return [value.split(":")[0]];
+}
+
+function syncSourcesToRegion() {
+  const allowed = allowedCountries($("#f-region").value);
+  $$("#f-sources label").forEach((lab) => {
+    const ok = !allowed || allowed.includes(lab.dataset.country);
+    const input = lab.querySelector("input");
+    input.disabled = !ok;
+    if (!ok) input.checked = false;
+    lab.classList.toggle("off", !ok);
+  });
 }
 
 function leave(id) {
@@ -235,13 +255,27 @@ async function loadCollections() {
 async function init() {
   parseHash();
   state.sources = await api("/api/sources");
-  $("#f-sources").innerHTML = state.sources.map((s, i) =>
-    '<label><input type="checkbox" value="' + s.key + '"' + (i === 0 ? " checked" : "") + "> " + esc(s.name) + "</label>").join("");
+  const countryTitle = { RU: "Россия", RS: "Сербия", TR: "Турция" };
+  $("#f-sources").innerHTML = state.sources.map((s) =>
+    '<label data-country="' + s.country + '"><input type="checkbox" value="' + s.key + '" checked> ' +
+    esc(s.name) + ' <span class="cc">' + (countryTitle[s.country] || s.country) + "</span></label>").join("");
+  $("#f-region").addEventListener("change", syncSourcesToRegion);
   await loadCollections();
   render();
 
   $$(".tab").forEach((b) => b.addEventListener("click", () => goto(b.dataset.tab, state.currentId)));
-  document.body.addEventListener("click", (e) => {
+  document.body.addEventListener("click", async (e) => {
+    const del = e.target.closest("[data-del]");
+    if (del) {
+      e.stopPropagation();
+      const id = Number(del.dataset.del);
+      if (!confirm("Удалить сбор и все его вакансии?")) return;
+      await fetch("/api/collections/" + id, { method: "DELETE" });
+      if (state.currentId === id) state.currentId = null;
+      await loadCollections();
+      render();
+      return;
+    }
     const row = e.target.closest("[data-id]");
     if (row && !e.target.closest("a")) leave(Number(row.dataset.id));
   });
@@ -254,8 +288,10 @@ async function init() {
     const salary = $("#f-salary").value.trim();
     const sources = $$("#f-sources input:checked").map((i) => i.value);
     const regionSel = $("#f-region");
-    const region = regionSel.value
-      ? { area: regionSel.value, name: regionSel.options[regionSel.selectedIndex].text }
+    const rv = regionSel.value;
+    const [rcode, rarea] = rv ? rv.split(":") : ["", ""];
+    const region = rv
+      ? { code: rcode, area: rarea || null, name: regionSel.options[regionSel.selectedIndex].text }
       : null;
     if (!query) { err.textContent = "Нужен текстовый запрос."; return; }
     if (!sources.length) { err.textContent = "Выбери хотя бы одну площадку."; return; }
