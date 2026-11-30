@@ -1,0 +1,282 @@
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const nf = new Intl.NumberFormat("ru-RU");
+const money = (n) => (n == null ? "—" : nf.format(Math.round(n)));
+const salaryText = (v) => {
+  if (v.salary_min && v.salary_max) return money(v.salary_min) + " – " + money(v.salary_max);
+  if (v.salary_min) return "от " + money(v.salary_min);
+  if (v.salary_max) return "до " + money(v.salary_max);
+  return "—";
+};
+const cur = (c) => ({ RUB: "₽", USD: "$", EUR: "€" }[c] || "");
+
+const state = {
+  tab: "collection",
+  collections: [],
+  currentId: null,
+  sources: [],
+  filters: {},          // фильтры анализа/ссылок по collection id
+  poll: null,
+};
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
+  return data;
+}
+
+/* ---------- роутинг по hash: #collection | #analysis/3 | #links/3 ---------- */
+function parseHash() {
+  const h = (location.hash || "#collection").slice(1);
+  const [tab, id] = h.split("/");
+  state.tab = ["collection", "analysis", "links"].includes(tab) ? tab : "collection";
+  state.currentId = id ? Number(id) : null;
+}
+function goto(tab, id) {
+  state.tab = tab;
+  state.currentId = id ?? null;
+  history.replaceState(null, "", "#" + tab + (id ? "/" + id : ""));
+  renderTabs();
+  render();
+}
+
+function renderTabs() {
+  $$(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === state.tab));
+  $$(".tabpane").forEach((p) => (p.hidden = p.id !== "tab-" + state.tab));
+}
+
+/* ---------- сбор ---------- */
+const statusLabel = { new: "в очереди", running: "идёт", done: "готов", failed: "ошибка" };
+
+function renderCollectionsList(target) {
+  if (!state.collections.length) {
+    target.innerHTML = '<p class="empty">Пока пусто.</p>';
+    return;
+  }
+  target.innerHTML = state.collections.map((c) => {
+    const active = state.tab !== "collection" && c.id === state.currentId ? " active" : "";
+    return '<div class="crow' + active + '" data-id="' + c.id + '">' +
+      '<div class="line1"><span class="name">' + esc(c.title) + '</span>' +
+      '<span class="chip ' + c.status + '">' + (statusLabel[c.status] || c.status) + "</span></div>" +
+      '<div class="q">' + esc(c.query) + " · найдено: " + c.found + "</div>" +
+      (c.progress && c.status === "running" ? '<div class="prog">' + esc(c.progress) + "</div>" : "") +
+      (c.status === "failed" && c.error ? '<div class="prog" style="color:#f87171">' + esc(c.error.slice(0, 160)) + "</div>" : "") +
+      "</div>";
+  }).join("");
+}
+
+function renderRail(target) {
+  const items = state.collections;
+  target.innerHTML = items.length
+    ? items.map((c) =>
+      '<div class="item' + (c.id === state.currentId ? " active" : "") + '" data-id="' + c.id + '">' +
+      "<span>" + esc(c.title) + "</span><small>" + c.found + "</small></div>").join("")
+    : '<p class="empty">Сборов нет. Сначала собери.</p>';
+}
+
+function leave(id) {
+  if (state.tab === "collection") goto("analysis", id);
+  else goto(state.tab, id);
+}
+
+/* ---------- анализ ---------- */
+function stat(k, v) {
+  return '<div class="stat"><div class="k">' + k + '</div><div class="v">' + v + "</div></div>";
+}
+
+async function renderAnalysis() {
+  const pane = $("#analysis-pane");
+  renderRail($("#analysis-rail"));
+  if (!state.currentId) {
+    pane.innerHTML = '<p class="empty">Выбери сбор слева.</p>';
+    return;
+  }
+  const f = state.filters[state.currentId] || (state.filters[state.currentId] = {});
+  const qs = new URLSearchParams();
+  for (const k of ["salary_from", "salary_to", "q"]) if (f[k]) qs.set(k, f[k]);
+  if (f.only_with_salary) qs.set("only_with_salary", "1");
+
+  const data = await api("/api/collections/" + state.currentId + "?" + qs);
+  const s = data.salary, c = data.collection;
+  const tagMax = data.tags.length ? data.tags[0].count : 1;
+
+  pane.innerHTML =
+    '<div class="panel"><h3>' + esc(c.title) + '</h3>' +
+    '<p class="sub">' + esc(c.query) + " · всего в сборе: " + data.collection.found +
+    " · в анализе: " + data.count + " · с зарплатой: " + data.with_salary + "</p>" +
+    '<div class="filters">' +
+      '<span class="lbl">фильтры анализа</span>' +
+      '<input type="number" data-f="salary_from" placeholder="зарплата от" value="' + esc(f.salary_from || "") + '">' +
+      '<input type="number" data-f="salary_to" placeholder="зарплата до" value="' + esc(f.salary_to || "") + '">' +
+      '<label class="inline"><input type="checkbox" data-f="only_with_salary"' + (f.only_with_salary ? " checked" : "") + "> только с зарплатой</label>" +
+      '<input type="text" data-f="q" placeholder="поиск по названию" value="' + esc(f.q || "") + '">' +
+      '<button class="btn-ghost" id="reset-f">сбросить</button>' +
+    "</div>" +
+    '<p class="hint" style="margin:0 0 14px">Фильтры влияют только на этот анализ: ничего не удаляется и не пересобирается.</p>' +
+    '<div class="stats">' +
+      stat("минимум", money(s.min) + " <small>₽</small>") +
+      stat("медиана", money(s.median) + " <small>₽</small>") +
+      stat("средняя", money(s.mean) + " <small>₽</small>") +
+      stat("максимум", money(s.max) + " <small>₽</small>") +
+    "</div>" +
+    '<div class="stats" style="margin-top:12px">' +
+      stat("p10", money(s.p10) + " <small>₽</small>") +
+      stat("p25", money(s.p25) + " <small>₽</small>") +
+      stat("p75", money(s.p75) + " <small>₽</small>") +
+      stat("p90", money(s.p90) + " <small>₽</small>") +
+    "</div></div>" +
+    '<div class="panel"><h3>Навыки</h3><p class="sub">доля вакансий из анализа, где встретился навык</p>' +
+    (data.tags.length
+      ? '<div class="tags">' + data.tags.map((t) =>
+        '<div class="tagrow"><span class="n">' + esc(t.name) + '</span>' +
+        '<span class="bar"><i style="width:' + Math.max(2, (t.count / tagMax) * 100) + '%"></i></span>' +
+        '<span class="s">' + t.share + "%</span></div>").join("") + "</div>"
+      : '<p class="empty">Навыков нет — сбор ещё не закончен или площадка их не отдала.</p>') +
+    "</div>";
+
+  $$("[data-f]", pane).forEach((el) => {
+    const handler = () => {
+      const k = el.dataset.f;
+      f[k] = el.type === "checkbox" ? el.checked : el.value;
+      clearTimeout(state.timer);
+      state.timer = setTimeout(renderAnalysis, 300);
+    };
+    el.addEventListener(el.type === "checkbox" ? "change" : "input", handler);
+  });
+  $("#reset-f", pane)?.addEventListener("click", () => {
+    state.filters[state.currentId] = {};
+    renderAnalysis();
+  });
+}
+
+/* ---------- ссылки ---------- */
+async function renderLinks() {
+  const pane = $("#links-pane");
+  renderRail($("#links-rail"));
+  if (!state.currentId) {
+    pane.innerHTML = '<p class="empty">Выбери сбор слева.</p>';
+    return;
+  }
+  const f = state.filters[state.currentId] || (state.filters[state.currentId] = {});
+  const qs = new URLSearchParams();
+  for (const k of ["salary_from", "salary_to", "q"]) if (f[k]) qs.set(k, f[k]);
+  if (f.only_with_email) qs.set("only_with_email", "1");
+  const rows = await api("/api/collections/" + state.currentId + "/links?" + qs);
+
+  pane.innerHTML =
+    '<div class="panel"><h3>Ссылки для отклика</h3>' +
+    '<p class="sub">' + rows.length + " вакансий в выборке</p>" +
+    '<div class="filters">' +
+      '<input type="number" data-f="salary_from" placeholder="зарплата от" value="' + esc(f.salary_from || "") + '">' +
+      '<input type="number" data-f="salary_to" placeholder="зарплата до" value="' + esc(f.salary_to || "") + '">' +
+      '<label class="inline"><input type="checkbox" data-f="only_with_email"' + (f.only_with_email ? " checked" : "") + "> только с почтой</label>" +
+      '<input type="text" data-f="q" placeholder="поиск" value="' + esc(f.q || "") + '">' +
+      '<button class="btn-ghost" id="reset-l">сбросить</button>' +
+    "</div>" +
+    (rows.length
+      ? '<table class="links"><thead><tr><th>Вакансия</th><th>Зарплата</th><th>Почта</th></tr></thead><tbody>' +
+        rows.map((v) => {
+          const sal = salaryText(v);
+          return "<tr><td><a href=\"" + esc(v.url) + "\" target=\"_blank\" rel=\"noopener\">" +
+            esc(v.title) + "</a><div class=\"meta\">" + esc(v.company || "") +
+            (v.region ? " · " + esc(v.region) : "") + " · " + esc(v.source) + "</div></td>" +
+            '<td class="num">' + (sal === "—" ? "—" : sal + " " + cur(v.currency)) + "</td>" +
+            '<td class="mail' + (v.email ? "" : " none") + '">' + esc(v.email || "—") + "</td></tr>";
+        }).join("") + "</tbody></table>"
+      : '<p class="empty">Ничего не подходит под фильтры.</p>') +
+    "</div>";
+
+  $$("[data-f]", pane).forEach((el) => {
+    el.addEventListener(el.type === "checkbox" ? "change" : "input", () => {
+      f[el.dataset.f] = el.type === "checkbox" ? el.checked : el.value;
+      clearTimeout(state.timer);
+      state.timer = setTimeout(renderLinks, 300);
+    });
+  });
+  $("#reset-l", pane)?.addEventListener("click", () => {
+    state.filters[state.currentId] = {};
+    renderLinks();
+  });
+}
+
+/* ---------- общий рендер ---------- */
+async function render() {
+  renderTabs();
+  if (state.tab === "collection") {
+    renderCollectionsList($("#collections"));
+  } else if (state.tab === "analysis") {
+    await renderAnalysis();
+  } else {
+    await renderLinks();
+  }
+}
+
+async function loadCollections() {
+  state.collections = await api("/api/collections");
+  const running = state.collections.some((c) => c.status === "running" || c.status === "new");
+  if (running && !state.poll) {
+    state.poll = setInterval(async () => {
+      await loadCollections();
+      if (state.tab === "collection") renderCollectionsList($("#collections"));
+      else renderRail($(state.tab === "analysis" ? "#analysis-rail" : "#links-rail"));
+      if (!state.collections.some((c) => c.status === "running" || c.status === "new")) {
+        clearInterval(state.poll);
+        state.poll = null;
+        if (state.tab !== "collection") render();
+      }
+    }, 1500);
+  }
+}
+
+async function init() {
+  parseHash();
+  state.sources = await api("/api/sources");
+  $("#f-sources").innerHTML = state.sources.map((s, i) =>
+    '<label><input type="checkbox" value="' + s.key + '"' + (i === 0 ? " checked" : "") + "> " + esc(s.name) + "</label>").join("");
+  await loadCollections();
+  render();
+
+  $$(".tab").forEach((b) => b.addEventListener("click", () => goto(b.dataset.tab, state.currentId)));
+  document.body.addEventListener("click", (e) => {
+    const row = e.target.closest("[data-id]");
+    if (row && !e.target.closest("a")) leave(Number(row.dataset.id));
+  });
+
+  $("#run").addEventListener("click", async () => {
+    const err = $("#form-error");
+    err.textContent = "";
+    const query = $("#f-query").value.trim();
+    const title = $("#f-title").value.trim() || query;
+    const salary = $("#f-salary").value.trim();
+    const sources = $$("#f-sources input:checked").map((i) => i.value);
+    if (!query) { err.textContent = "Нужен текстовый запрос."; return; }
+    if (!sources.length) { err.textContent = "Выбери хотя бы одну площадку."; return; }
+    const btn = $("#run");
+    btn.disabled = true;
+    try {
+      const res = await api("/api/collections", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title, query, salary_from: salary || null,
+          exclude_no_salary: $("#f-only-salary").checked, sources,
+        }),
+      });
+      $("#f-query").value = "";
+      $("#f-title").value = "";
+      await loadCollections();
+      renderCollectionsList($("#collections"));
+      goto("analysis", res.id);
+    } catch (e) {
+      err.textContent = e.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  window.addEventListener("hashchange", () => { parseHash(); render(); });
+}
+
+init();

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>job-analytics</title>
+<link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="dot"></span>job-analytics</div>
+  <nav class="tabs" id="tabs">
+    <button data-tab="collection" class="tab active">Сбор</button>
+    <button data-tab="analysis" class="tab">Анализ</button>
+    <button data-tab="links" class="tab">Ссылки</button>
+  </nav>
+</header>
+
+<main>
+  <section id="tab-collection" class="tabpane">
+    <div class="layout">
+      <div class="card">
+        <h2>Новый сбор</h2>
+        <label class="field">
+          <span>Название</span>
+          <input id="f-title" placeholder="например: python, Москва, от 200к">
+        </label>
+        <label class="field">
+          <span>Текстовый запрос</span>
+          <input id="f-query" placeholder="python разработчик">
+        </label>
+        <p class="hint">Каждая площадка ищет по-своему: где-то по названию вакансии, где-то по тексту, где-то по навыкам. Так и должно быть.</p>
+        <div class="row2">
+          <label class="field">
+            <span>Зарплата от, ₽</span>
+            <input id="f-salary" type="number" min="0" step="10000" placeholder="без ограничения">
+          </label>
+          <label class="check">
+            <input id="f-only-salary" type="checkbox">
+            <span>Только вакансии с зарплатой</span>
+          </label>
+        </div>
+        <div class="field">
+          <span>Площадки</span>
+          <div id="f-sources" class="sources"></div>
+        </div>
+        <button id="run" class="primary">Начать</button>
+        <p id="form-error" class="error"></p>
+      </div>
+
+      <div class="card list-card">
+        <h2>Сборы</h2>
+        <div id="collections"><p class="empty">Пока пусто.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-analysis" class="tabpane" hidden>
+    <div class="split">
+      <aside class="rail" id="analysis-rail"></aside>
+      <div class="pane" id="analysis-pane"><p class="empty">Выбери сбор.</p></div>
+    </div>
+  </section>
+
+  <section id="tab-links" class="tabpane" hidden>
+    <div class="split">
+      <aside class="rail" id="links-rail"></aside>
+      <div class="pane" id="links-pane"><p class="empty">Выбери сбор.</p></div>
+    </div>
+  </section>
+</main>
+
+<script src="/web/app.js"></script>
+</body>
+</html>
