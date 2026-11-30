@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS collections (
   query TEXT NOT NULL,
   salary_from INTEGER,
   exclude_no_salary INTEGER DEFAULT 0,
+  region TEXT,
   sources TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'new',
   progress TEXT DEFAULT '',
@@ -53,6 +54,10 @@ def db():
             _conn.row_factory = sqlite3.Row
             _conn.execute("PRAGMA journal_mode=WAL")
             _conn.executescript(SCHEMA)
+            try:  # миграция старых баз
+                _conn.execute("ALTER TABLE collections ADD COLUMN region TEXT")
+            except sqlite3.OperationalError:
+                pass
             _conn.commit()
         return _conn
 
@@ -61,13 +66,15 @@ def now():
     return time.strftime("%Y-%m-%dT%H:%M:%S")
 
 
-def create_collection(title, query, salary_from, exclude_no_salary, sources):
+def create_collection(title, query, salary_from, exclude_no_salary, sources, region=None):
     with _lock:
         c = db()
         cur = c.execute(
-            "INSERT INTO collections (title, query, salary_from, exclude_no_salary, sources, status, created_at)"
-            " VALUES (?,?,?,?,?,?,?)",
-            (title, query, salary_from, 1 if exclude_no_salary else 0, json.dumps(sources), "new", now()),
+            "INSERT INTO collections (title, query, salary_from, exclude_no_salary, region, sources,"
+            " status, created_at) VALUES (?,?,?,?,?,?,?,?)",
+            (title, query, salary_from, 1 if exclude_no_salary else 0,
+             json.dumps(region, ensure_ascii=False) if region else None,
+             json.dumps(sources), "new", now()),
         )
         c.commit()
         return cur.lastrowid
@@ -176,7 +183,10 @@ def percentile(sorted_vals, p):
 
 def analysis(cid, f):
     rows = vacancies(cid, f)
-    sal = sorted(x for x in (midpoint(r) for r in rows) if x)
+    # в статистику идут только рублёвые зарплаты: иначе доллары и евро ломают медиану
+    sal = sorted(x for r in rows
+                 if (r.get("currency") or "RUB") == "RUB"
+                 for x in [midpoint(r)] if x)
     tags = {}
     for r in rows:
         for t in r["skills"]:

@@ -46,7 +46,11 @@ input[type="text"], input[type="number"], input:not([type]) {
   width: 100%; background: #0f1319; border: 1px solid var(--line); color: var(--text);
   border-radius: 9px; padding: 9px 11px; font: inherit; outline: none;
 }
-input:focus { border-color: #3b4a63; }
+select {
+  width: 100%; background: #0f1319; border: 1px solid var(--line); color: var(--text);
+  border-radius: 9px; padding: 9px 11px; font: inherit; outline: none; appearance: none;
+}
+input:focus, select:focus { border-color: #3b4a63; }
 input::placeholder { color: #5b6474; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
 .check { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--dim); margin-bottom: 16px; }

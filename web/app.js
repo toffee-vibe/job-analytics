@@ -127,12 +127,12 @@ async function renderAnalysis() {
       stat("p75", money(s.p75) + " <small>₽</small>") +
       stat("p90", money(s.p90) + " <small>₽</small>") +
     "</div></div>" +
-    '<div class="panel"><h3>Навыки</h3><p class="sub">доля вакансий из анализа, где встретился навык</p>' +
+    '<div class="panel"><h3>Навыки</h3><p class="sub">сколько вакансий из анализа упомянули навык</p>' +
     (data.tags.length
       ? '<div class="tags">' + data.tags.map((t) =>
         '<div class="tagrow"><span class="n">' + esc(t.name) + '</span>' +
         '<span class="bar"><i style="width:' + Math.max(2, (t.count / tagMax) * 100) + '%"></i></span>' +
-        '<span class="s">' + t.share + "%</span></div>").join("") + "</div>"
+        '<span class="s">' + t.count + "</span></div>").join("") + "</div>"
       : '<p class="empty">Навыков нет — сбор ещё не закончен или площадка их не отдала.</p>') +
     "</div>";
 
@@ -163,6 +163,7 @@ async function renderLinks() {
   const qs = new URLSearchParams();
   for (const k of ["salary_from", "salary_to", "q"]) if (f[k]) qs.set(k, f[k]);
   if (f.only_with_email) qs.set("only_with_email", "1");
+  if (f.only_with_salary) qs.set("only_with_salary", "1");
   const rows = await api("/api/collections/" + state.currentId + "/links?" + qs);
 
   pane.innerHTML =
@@ -171,6 +172,7 @@ async function renderLinks() {
     '<div class="filters">' +
       '<input type="number" data-f="salary_from" placeholder="зарплата от" value="' + esc(f.salary_from || "") + '">' +
       '<input type="number" data-f="salary_to" placeholder="зарплата до" value="' + esc(f.salary_to || "") + '">' +
+      '<label class="inline"><input type="checkbox" data-f="only_with_salary"' + (f.only_with_salary ? " checked" : "") + "> только с зарплатой</label>" +
       '<label class="inline"><input type="checkbox" data-f="only_with_email"' + (f.only_with_email ? " checked" : "") + "> только с почтой</label>" +
       '<input type="text" data-f="q" placeholder="поиск" value="' + esc(f.q || "") + '">' +
       '<button class="btn-ghost" id="reset-l">сбросить</button>' +
@@ -251,6 +253,10 @@ async function init() {
     const title = $("#f-title").value.trim() || query;
     const salary = $("#f-salary").value.trim();
     const sources = $$("#f-sources input:checked").map((i) => i.value);
+    const regionSel = $("#f-region");
+    const region = regionSel.value
+      ? { area: regionSel.value, name: regionSel.options[regionSel.selectedIndex].text }
+      : null;
     if (!query) { err.textContent = "Нужен текстовый запрос."; return; }
     if (!sources.length) { err.textContent = "Выбери хотя бы одну площадку."; return; }
     const btn = $("#run");
@@ -260,7 +266,7 @@ async function init() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title, query, salary_from: salary || null,
+          title, query, salary_from: salary || null, region,
           exclude_no_salary: $("#f-only-salary").checked, sources,
         }),
       });

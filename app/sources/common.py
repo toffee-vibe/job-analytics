@@ -1,0 +1,94 @@
+import gzip
+import html as htmllib
+import re
+import urllib.request
+import zlib
+
+UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+      "Chrome/124.0 Safari/537.36")
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+
+
+def fetch(url, timeout=25):
+    req = urllib.request.Request(url, headers={
+        "User-Agent": UA,
+        "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.8",
+        # hh.ru отвечает 406, если в Accept есть application/json
+        "Accept": "text/html,application/xhtml+xml",
+    })
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        raw = r.read()
+        enc = (r.headers.get("Content-Encoding") or "").lower()
+    if enc == "gzip":
+        raw = gzip.decompress(raw)
+    elif enc == "deflate":
+        raw = zlib.decompress(raw)
+    return raw.decode("utf-8", "ignore")
+
+
+def strip_tags(s):
+    s = re.sub(r"<[^>]+>", " ", s or "")
+    return re.sub(r"\s+", " ", htmllib.unescape(s)).strip()
+
+
+def parse_salary(text):
+    """'от 150 000 до 250 000 ₽' -> (150000, 250000, 'RUB')"""
+    if not text:
+        return None, None, None
+    t = htmllib.unescape(text).replace("\xa0", " ").replace("\u2009", " ").replace("\u202f", " ")
+    nums = [int(n.replace(" ", "")) for n in re.findall(r"\d[\d ]{2,}", t)]
+    nums = [n for n in nums if n >= 1000]
+    if not nums:
+        return None, None, None
+    lo = hi = None
+    has_from = bool(re.search(r"\bот\b", t, re.I))
+    has_to = bool(re.search(r"\bдо\b", t, re.I))
+    if has_from and has_to and len(nums) >= 2:
+        lo, hi = nums[0], nums[1]
+    elif has_from:
+        lo = nums[0]
+    elif has_to:
+        hi = nums[0]
+    else:
+        lo = nums[0]
+    if lo and hi and hi < lo:
+        lo, hi = hi, lo
+    cur = "RUB"
+    if "$" in t or "usd" in t.lower():
+        cur = "USD"
+    elif "€" in t or "eur" in t.lower():
+        cur = "EUR"
+    # почасовые ставки приводим к месяцу, иначе они ломают статистику
+    if re.search(r"(/|за|в)\s*час", t, re.I):
+        lo = int(lo * 160) if lo else None
+        hi = int(hi * 160) if hi else None
+    elif re.search(r"(/|за|в)\s*(день|смену)", t, re.I):
+        lo = int(lo * 21) if lo else None
+        hi = int(hi * 21) if hi else None
+    return lo, hi, cur
+
+
+def email_in(text):
+    m = EMAIL_RE.search(text or "")
+    return m.group(0) if m else None
+
+
+def finalize(items, salary_from=None, exclude_no_salary=False, region_name=None):
+    out = []
+    seen = set()
+    for it in items:
+        url = it.get("url")
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        lo, hi = it.get("salary_min"), it.get("salary_max")
+        if exclude_no_salary and not (lo or hi):
+            continue
+        if salary_from and max(lo or 0, hi or 0) < int(salary_from):
+            continue
+        if region_name:
+            reg = (it.get("region") or "").lower()
+            if reg and region_name.lower() not in reg:
+                continue
+        out.append(it)
+    return out

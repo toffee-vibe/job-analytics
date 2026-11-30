@@ -108,8 +108,12 @@ class Handler(BaseHTTPRequestHandler):
                 sources = body.get("sources") or ["hh"]
                 salary_from = body.get("salary_from")
                 salary_from = int(salary_from) if salary_from not in (None, "") else None
+                region = body.get("region")
+                if region and not (region.get("area") or region.get("name")):
+                    region = None
                 cid = store.create_collection(
-                    title, query, salary_from, bool(body.get("exclude_no_salary")), sources)
+                    title, query, salary_from, bool(body.get("exclude_no_salary")),
+                    sources, region)
                 threading.Thread(target=runner.run_collection, args=(cid,), daemon=True).start()
                 return self.send_json({"id": cid}, 201)
             return self.send_json({"error": "not found"}, 404)

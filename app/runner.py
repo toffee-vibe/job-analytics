@@ -6,6 +6,10 @@ from app import store
 
 SOURCES = {
     "hh": "app.sources.hh",
+    "zarplata": "app.sources.zarplata",
+    "habr": "app.sources.habr",
+    "superjob": "app.sources.superjob",
+    "rabota": "app.sources.rabota",
 }
 
 
@@ -25,6 +29,7 @@ def run_collection(cid):
     if not col:
         return
     keys = json.loads(col["sources"])
+    region = json.loads(col["region"]) if col.get("region") else None
     query = col["query"]
     salary_from = col["salary_from"]
     exclude = bool(col["exclude_no_salary"])
@@ -38,17 +43,18 @@ def run_collection(cid):
 
             def progress(found, note, _n=name):
                 store.set_status(cid, "running",
-                                 progress="%s: %s (%d)" % (_n, note, found))
+                                 progress="%s: %s" % (_n, note))
 
             try:
                 items = mod.search(query, salary_from=salary_from,
-                                   exclude_no_salary=exclude, on_progress=progress)
+                                   exclude_no_salary=exclude, region=region,
+                                   on_progress=progress)
             except Exception as e:
                 errors.append("%s: %s" % (name, e))
                 continue
-            store.add_vacancies(cid, items)
+            added = store.add_vacancies(cid, items)
             store.set_status(cid, "running",
-                             progress="%s: сохранено %d" % (name, store.count_vacancies(cid)))
+                             progress="%s: +%d, всего %d" % (name, added, store.count_vacancies(cid)))
     except Exception:
         store.set_status(cid, "failed", error=traceback.format_exc(limit=3))
         return
