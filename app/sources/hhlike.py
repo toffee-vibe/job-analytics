@@ -21,17 +21,24 @@ class Source:
         self._roles = None
 
     def areas(self):
-        """Регионы России: на один запрос hh отдаёт 2000 вакансий (100 страниц
-        по 20), поэтому запрос гоняется по регионам и склеивается."""
+        """На один запрос hh отдаёт 2000 вакансий (100 страниц по 20), поэтому
+        запрос гоняется по регионам и странам и склеивается по URL.
+        Россия разбивается на регионы, остальные страны берутся целиком."""
         if self._areas is None:
+            out = []
             try:
-                req = urllib.request.Request("https://api.hh.ru/areas/113",
+                req = urllib.request.Request("https://api.hh.ru/areas",
                                              headers={"User-Agent": UA})
                 with urllib.request.urlopen(req, timeout=20) as r:
-                    data = json.loads(r.read().decode("utf-8", "ignore"))
-                self._areas = [a["id"] for a in data.get("areas", [])]
+                    countries = json.loads(r.read().decode("utf-8", "ignore"))
+                for c in countries:
+                    if c.get("id") == "113":
+                        out.extend(a["id"] for a in c.get("areas", []))
+                    elif c.get("areas"):
+                        out.append(c["id"])
             except Exception:
-                self._areas = []
+                out = []
+            self._areas = out
         return self._areas
 
     def roles(self):
