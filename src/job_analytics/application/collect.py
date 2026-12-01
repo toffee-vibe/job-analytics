@@ -1,0 +1,87 @@
+"""Сценарий сбора: каждая площадка — адаптер, домен решает, что сохранять."""
+from __future__ import annotations
+
+import traceback
+from datetime import datetime, timedelta, timezone
+from typing import Callable
+
+from ..domain.vacancies.vacancy import Vacancy
+from .ports import CollectionRepository, JobSource, SearchCriteria, VacancyRepository
+
+MAX_AGE_DAYS = 120
+
+
+class CollectVacancies:
+    def __init__(
+        self,
+        collections: CollectionRepository,
+        vacancies: VacancyRepository,
+        sources: dict[str, JobSource],
+        max_age_days: int = MAX_AGE_DAYS,
+    ) -> None:
+        self._collections = collections
+        self._vacancies = vacancies
+        self._sources = sources
+        self._max_age = timedelta(days=max_age_days)
+
+    def __call__(self, collection_id: int) -> None:
+        collection = self._collections.get(collection_id)
+        if collection is None:
+            return
+        try:
+            collection.start()
+        except Exception:
+            return
+        self._collections.save(collection)
+
+        errors: list[str] = []
+        now = datetime.now(timezone.utc)
+        try:
+            for key in collection.sources:
+                source = self._sources.get(key)
+                if source is None:
+                    continue
+                if collection.countries and source.country not in collection.countries:
+                    continue
+                collection.report(f"{source.name}: поиск")
+                self._collections.save(collection)
+
+                criteria = SearchCriteria(
+                    query=collection.query,
+                    salary_from=collection.salary_from,
+                    only_with_salary=collection.exclude_no_salary,
+                    areas=tuple(collection.areas),
+                    region_name=(collection.regions[0].name if len(collection.regions) == 1 else None),
+                )
+                try:
+                    raw = source.search(
+                        criteria,
+                        lambda found, note, _s=source: self._progress(collection, _s, note),
+                    )
+                except Exception as exc:  # одна площадка упала — остальные продолжаем
+                    errors.append(f"{source.name}: {exc}")
+                    continue
+
+                fresh = [
+                    vacancy
+                    for vacancy in (Vacancy.from_raw(item) for item in raw)
+                    if vacancy is not None and vacancy.is_fresh(now, self._max_age)
+                ]
+                added = self._vacancies.save_many(collection_id, fresh)
+                collection.report(f"{source.name}: +{added}, всего {self._collections.count_vacancies(collection_id)}")
+                self._collections.save(collection)
+        except Exception:
+            collection.fail(traceback.format_exc(limit=3))
+            self._collections.save(collection)
+            return
+
+        total = self._collections.count_vacancies(collection_id)
+        if errors and total == 0:
+            collection.fail("; ".join(errors))
+        else:
+            collection.finish("; ".join(errors) or None)
+        self._collections.save(collection)
+
+    def _progress(self, collection, source: JobSource, note: str) -> None:
+        collection.report(f"{source.name}: {note}")
+        self._collections.save(collection)

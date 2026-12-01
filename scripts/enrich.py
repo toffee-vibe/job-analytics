@@ -1,24 +1,28 @@
 """Догрузка навыков и даты публикации со страницы вакансии.
 
-Скиллы и дата берутся со страницы вакансии, поэтому для больших сборов это
-отдельный проход. Вакансии старше MAX_AGE_DAYS удаляются.
+Скиллы и дата берутся со страницы вакансии — это отдельный проход,
+он не блокирует сбор и не входит в домен: только обогащение данных.
 """
+from __future__ import annotations
+
 import json
 import re
 import sys
 import time
+from pathlib import Path
 
-sys.path.insert(0, ".")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from app import store
-from app.sources.common import is_fresh, strip_tags
-from app.sources.hhlike import fetch
+from job_analytics.infrastructure.persistence.sqlite.repository import SqliteDatabase
+from job_analytics.infrastructure.scrapers.common import is_fresh, strip_tags
+from job_analytics.infrastructure.scrapers.hhlike import fetch
 
 LIMIT = int(sys.argv[1]) if len(sys.argv) > 1 else 2000
 
 
-def main():
-    rows = store.db().execute(
+def main() -> None:
+    db = SqliteDatabase("data/app.db").connection()
+    rows = db.execute(
         "SELECT id, url FROM vacancies"
         " WHERE (skills IS NULL OR skills='[]' OR published_at IS NULL)"
         " AND (url LIKE '%hh.ru/vacancy/%' OR url LIKE '%zarplata.ru/vacancy/%')"
@@ -32,22 +36,21 @@ def main():
             continue
         skills = re.findall(r'data-qa="skills-element"[^>]*>(.*?)</li>', html, re.S)
         skills = [strip_tags(s) for s in skills if strip_tags(s)]
-        dm = re.search(r'"datePosted"\s*:\s*"([^"]+)"', html)
-        published = dm.group(1)[:19] if dm else None
-        with store._lock:
-            if published and not is_fresh(published):
-                store.db().execute("DELETE FROM vacancies WHERE id=?", (row["id"],))
-                store.db().commit()
-                dropped += 1
-                continue
-            if skills:
-                store.db().execute(
-                    "UPDATE vacancies SET skills=?, published_at=COALESCE(?, published_at) WHERE id=?",
-                    (json.dumps(skills, ensure_ascii=False), published, row["id"]))
-            elif published:
-                store.db().execute(
-                    "UPDATE vacancies SET published_at=? WHERE id=?", (published, row["id"]))
-            store.db().commit()
+        match = re.search(r'"datePosted"\s*:\s*"([^"]+)"', html)
+        published = match.group(1)[:19] if match else None
+
+        if published and not is_fresh(published):
+            db.execute("DELETE FROM vacancies WHERE id=?", (row["id"],))
+            db.commit()
+            dropped += 1
+            continue
+        if skills:
+            db.execute(
+                "UPDATE vacancies SET skills=?, published_at=COALESCE(?, published_at) WHERE id=?",
+                (json.dumps(skills, ensure_ascii=False), published, row["id"]))
+        elif published:
+            db.execute("UPDATE vacancies SET published_at=? WHERE id=?", (published, row["id"]))
+        db.commit()
         done += 1
         if done % 50 == 0:
             print("обработано", done, "удалено старых", dropped, flush=True)

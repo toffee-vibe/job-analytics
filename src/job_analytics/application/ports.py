@@ -1,0 +1,46 @@
+"""Порты приложения: что сценариям нужно от внешнего мира."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable, Iterable, Protocol
+
+from ..domain.vacancies.collection import Collection
+from ..domain.vacancies.vacancy import Vacancy
+
+
+@dataclass(frozen=True, slots=True)
+class SearchCriteria:
+    """Что просим у площадки. Регион площадки — её дело, домен тут не участвует."""
+
+    query: str
+    salary_from: int | None = None
+    only_with_salary: bool = False
+    areas: tuple[str, ...] = ()
+    region_name: str | None = None
+
+
+class CollectionRepository(Protocol):
+    def add(self, collection: Collection) -> Collection: ...
+    def save(self, collection: Collection) -> None: ...
+    def get(self, collection_id: int) -> Collection | None: ...
+    def all(self) -> list[Collection]: ...
+    def delete(self, collection_id: int) -> None: ...
+    def count_vacancies(self, collection_id: int) -> int: ...
+
+
+class VacancyRepository(Protocol):
+    def save_many(self, collection_id: int, vacancies: Iterable[Vacancy]) -> int: ...
+    def by_collection(self, collection_id: int) -> list[Vacancy]: ...
+
+
+class JobSource(Protocol):
+    key: str
+    name: str
+    country: str
+
+    def search(self, criteria: SearchCriteria,
+               progress: Callable[[int, str], None]) -> list[dict]: ...
+
+
+class TaskRunner(Protocol):
+    def submit(self, job: Callable[[], None]) -> None: ...
