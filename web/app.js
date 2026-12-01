@@ -30,9 +30,19 @@ async function api(path, opts) {
 /* ---------- роутинг по hash: #collection | #analysis/3 | #links/3 ---------- */
 function parseHash() {
   const h = (location.hash || "#collection").slice(1);
-  const [tab, id] = h.split("/");
+  const [path, query] = h.split("?");
+  const [tab, id] = path.split("/");
   state.tab = ["collection", "analysis", "links"].includes(tab) ? tab : "collection";
   state.currentId = id ? Number(id) : null;
+  if (query && state.currentId) {
+    const p = new URLSearchParams(query);
+    const f = (state.filters[state.currentId] = state.filters[state.currentId] || {});
+    f.q = p.get("q") || f.q;
+    f.salary_from = p.get("salary_from") || f.salary_from;
+    f.salary_to = p.get("salary_to") || f.salary_to;
+    f.skills = p.getAll("skill");
+    f.no_skills = p.getAll("no_skill");
+  }
 }
 function goto(tab, id) {
   state.tab = tab;
@@ -106,6 +116,29 @@ function leave(id) {
 }
 
 /* ---------- анализ ---------- */
+function filterParams(f) {
+  const qs = new URLSearchParams();
+  for (const k of ["salary_from", "salary_to", "q"]) if (f[k]) qs.set(k, f[k]);
+  if (f.only_with_salary) qs.set("only_with_salary", "1");
+  if (f.only_with_email) qs.set("only_with_email", "1");
+  for (const s of f.skills || []) qs.append("skill", s);
+  for (const s of f.no_skills || []) qs.append("no_skill", s);
+  return qs;
+}
+
+function skillFilterBar(f, id) {
+  const inc = (f.skills || []).map((s) =>
+    '<button class="sf on" data-skill-del="' + esc(s) + '">' + esc(s) + " ×</button>").join("");
+  const exc = (f.no_skills || []).map((s) =>
+    '<button class="sf off" data-skill-del="' + esc(s) + '">без ' + esc(s) + " ×</button>").join("");
+  return '<div class="skillbar" data-for="' + id + '">' +
+    '<span class="lbl">навыки:</span>' + (inc + exc || '<span class="muted">любые</span>') +
+    '<input type="text" class="skill-in" placeholder="навык" list="skill-opts">' +
+    '<button class="btn-ghost" data-skill-add="1">+</button>' +
+    '<button class="btn-ghost" data-skill-add="-1">−</button>' +
+    "</div>";
+}
+
 function stat(k, v) {
   return '<div class="stat"><div class="k">' + k + '</div><div class="v">' + v + "</div></div>";
 }
@@ -118,10 +151,7 @@ async function renderAnalysis() {
     return;
   }
   const f = state.filters[state.currentId] || (state.filters[state.currentId] = {});
-  const qs = new URLSearchParams();
-  for (const k of ["salary_from", "salary_to", "q"]) if (f[k]) qs.set(k, f[k]);
-  if (f.only_with_salary) qs.set("only_with_salary", "1");
-
+  const qs = filterParams(f);
   const data = await api("/api/collections/" + state.currentId + "?" + qs);
   const s = data.salary, c = data.collection;
   const tagMax = data.tags.length ? data.tags[0].count : 1;
@@ -151,12 +181,19 @@ async function renderAnalysis() {
       stat("p75", money(s.p75) + " <small>₽</small>") +
       stat("p90", money(s.p90) + " <small>₽</small>") +
     "</div></div>" +
-    '<div class="panel"><h3>Навыки</h3><p class="sub">сколько вакансий из анализа упомянули навык</p>' +
+    '<div class="panel"><h3>Навыки</h3>' +
+    '<p class="sub">клик по навыку — ссылки с ним; + включить в анализ, − исключить</p>' +
+    skillFilterBar(f, state.currentId) +
     (data.tags.length
       ? '<div class="tags">' + data.tags.map((t) =>
-        '<div class="tagrow"><span class="n">' + esc(t.name) + '</span>' +
+        '<div class="tagrow"><span class="n">' + esc(t.name) + "</span>" +
         '<span class="bar"><i style="width:' + Math.max(2, (t.count / tagMax) * 100) + '%"></i></span>' +
-        '<span class="s">' + t.count + "</span></div>").join("") + "</div>"
+        '<span class="s">' + t.count + "</span>" +
+        '<span class="acts">' +
+        '<button data-skill-inc="' + esc(t.name) + '" title="только с этим навыком">+</button>' +
+        '<button data-skill-exc="' + esc(t.name) + '" title="исключить из анализа">−</button>' +
+        '<button data-skill-links="' + esc(t.name) + '" title="ссылки">↗</button>' +
+        "</span></div>").join("") + "</div>"
       : '<p class="empty">Навыков нет — сбор ещё не закончен или площадка их не отдала.</p>') +
     "</div>";
 
@@ -173,6 +210,54 @@ async function renderAnalysis() {
     state.filters[state.currentId] = {};
     renderAnalysis();
   });
+  bindSkillBar(pane, f, renderAnalysis);
+  $$("[data-skill-inc]", pane).forEach((b) => b.addEventListener("click", () => {
+    addSkill(f, b.dataset.skillInc, true);
+    renderAnalysis();
+  }));
+  $$("[data-skill-exc]", pane).forEach((b) => b.addEventListener("click", () => {
+    addSkill(f, b.dataset.skillExc, false);
+    renderAnalysis();
+  }));
+  $$("[data-skill-links]", pane).forEach((b) => b.addEventListener("click", () => {
+    addSkill(f, b.dataset.skillLinks, true);
+    goto("links", state.currentId);
+  }));
+}
+
+function addSkill(f, skill, include) {
+  f.skills = f.skills || [];
+  f.no_skills = f.no_skills || [];
+  if (include) {
+    f.no_skills = f.no_skills.filter((s) => s !== skill);
+    if (!f.skills.includes(skill)) f.skills.push(skill);
+  } else {
+    f.skills = f.skills.filter((s) => s !== skill);
+    if (!f.no_skills.includes(skill)) f.no_skills.push(skill);
+  }
+}
+
+function bindSkillBar(pane, f, rerender) {
+  const bar = $(".skillbar", pane);
+  if (!bar) return;
+  $$("[data-skill-del]", bar).forEach((b) => b.addEventListener("click", () => {
+    const s = b.dataset.skillDel;
+    f.skills = (f.skills || []).filter((x) => x !== s);
+    f.no_skills = (f.no_skills || []).filter((x) => x !== s);
+    rerender();
+  }));
+  const input = $(".skill-in", bar);
+  const commit = (sign) => () => {
+    const s = input.value.trim();
+    if (!s) return;
+    addSkill(f, s, sign > 0);
+    rerender();
+  };
+  const plus = $('[data-skill-add="1"]', bar);
+  const minus = $('[data-skill-add="-1"]', bar);
+  plus?.addEventListener("click", commit(1));
+  minus?.addEventListener("click", commit(-1));
+  input?.addEventListener("keydown", (e) => { if (e.key === "Enter") commit(1)(); });
 }
 
 /* ---------- ссылки ---------- */
@@ -184,15 +269,13 @@ async function renderLinks() {
     return;
   }
   const f = state.filters[state.currentId] || (state.filters[state.currentId] = {});
-  const qs = new URLSearchParams();
-  for (const k of ["salary_from", "salary_to", "q"]) if (f[k]) qs.set(k, f[k]);
-  if (f.only_with_email) qs.set("only_with_email", "1");
-  if (f.only_with_salary) qs.set("only_with_salary", "1");
+  const qs = filterParams(f);
   const rows = await api("/api/collections/" + state.currentId + "/links?" + qs);
 
   pane.innerHTML =
     '<div class="panel"><h3>Ссылки для отклика</h3>' +
     '<p class="sub">' + rows.length + " вакансий в выборке</p>" +
+    skillFilterBar(f, state.currentId) +
     '<div class="filters">' +
       '<input type="number" data-f="salary_from" placeholder="зарплата от" value="' + esc(f.salary_from || "") + '">' +
       '<input type="number" data-f="salary_to" placeholder="зарплата до" value="' + esc(f.salary_to || "") + '">' +
@@ -225,6 +308,7 @@ async function renderLinks() {
     state.filters[state.currentId] = {};
     renderLinks();
   });
+  bindSkillBar(pane, f, renderLinks);
 }
 
 /* ---------- общий рендер ---------- */

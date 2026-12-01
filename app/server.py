@@ -51,20 +51,23 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     @staticmethod
-    def filters(q):
+    def filters(qs):
         out = {}
-        for k in ("salary_from", "salary_to", "q", "only_with_email"):
-            if k in q:
-                out[k] = q[k]
-        if "only_with_salary" in q:
-            out["only_with_salary"] = q["only_with_salary"] in ("1", "true", "on")
+        for k in ("salary_from", "salary_to", "q"):
+            if k in qs:
+                out[k] = qs[k][-1]
+        for k in ("only_with_salary", "only_with_email"):
+            if k in qs:
+                out[k] = qs[k][-1] in ("1", "true", "on")
+        out["skills"] = qs.get("skill", [])
+        out["no_skills"] = qs.get("no_skill", [])
         return out
 
     # ---------- routes ----------
     def do_GET(self):
         u = urlparse(self.path)
         path = u.path
-        q = {k: v[-1] for k, v in parse_qs(u.query).items()}
+        q = parse_qs(u.query, keep_blank_values=True)
         try:
             if path in ("/", "/index.html"):
                 return self.send_file("index.html")

@@ -107,7 +107,7 @@ class Source:
         return used, total, got
 
     def search(self, query, salary_from=None, exclude_no_salary=False, region=None,
-               on_progress=None, max_pages=100, detail_limit=120, budget=1200):
+               on_progress=None, max_pages=100, detail_limit=500, budget=1200):
         items, seen, used = [], set(), 0
         areas = (region or {}).get("areas") or []
         if areas:

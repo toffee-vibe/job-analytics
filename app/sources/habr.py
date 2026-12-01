@@ -9,7 +9,7 @@ BASE = "https://career.habr.com"
 
 
 def search(query, salary_from=None, exclude_no_salary=False, region=None,
-           on_progress=None, max_pages=40, detail_limit=60):
+           on_progress=None, max_pages=40, detail_limit=200):
     items = []
     for page in range(1, max_pages + 1):
         url = BASE + "/vacancies?" + urllib.parse.urlencode({"q": query, "page": page, "type": "all"})

@@ -133,7 +133,22 @@ button.primary:disabled { opacity: .5; cursor: default; }
 .stat .v small { font-size: 12px; color: var(--dim); font-weight: 500; }
 
 .tags { display: flex; flex-direction: column; gap: 7px; }
-.tagrow { display: grid; grid-template-columns: 160px 1fr 46px; gap: 10px; align-items: center; font-size: 12.5px; }
+.tagrow { display: grid; grid-template-columns: 150px 1fr 40px 76px; gap: 10px; align-items: center; font-size: 12.5px; }
+.tagrow .acts { display: flex; gap: 4px; opacity: .45; }
+.tagrow:hover .acts { opacity: 1; }
+.tagrow .acts button {
+  background: none; border: 1px solid var(--line); color: #8b95a7; border-radius: 6px;
+  width: 22px; height: 20px; font-size: 12px; line-height: 1; cursor: pointer; padding: 0;
+}
+.tagrow .acts button:hover { color: var(--accent); border-color: #2c6b53; }
+.skillbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 14px; }
+.skillbar .lbl { color: var(--dim); font-size: 12px; }
+.skillbar .muted { color: #4c5566; font-size: 12px; }
+.sf { border: 1px solid var(--line); background: #10151c; color: #c3ccda; border-radius: 7px;
+  padding: 3px 8px; font: inherit; font-size: 12px; cursor: pointer; }
+.sf.on { background: #17342b; border-color: #2c6b53; color: var(--accent); }
+.sf.off { background: #2a1d1f; border-color: #5a2b2f; color: #f87171; }
+.skillbar .skill-in { width: 120px; padding: 5px 8px; font-size: 12.5px; }
 .tagrow .n { color: #c3ccda; text-align: right; }
 .bar { background: #202736; border-radius: 5px; height: 14px; overflow: hidden; }
 .bar > i { display: block; height: 100%; background: var(--accent); border-radius: 5px; }

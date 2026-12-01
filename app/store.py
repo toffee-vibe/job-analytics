@@ -173,6 +173,12 @@ def _apply_filters(sql, args, f):
     if q:
         sql += " AND (title LIKE ? OR company LIKE ? OR skills LIKE ?)"
         args += ["%" + q + "%"] * 3
+    for skill in f.get("skills") or []:
+        sql += " AND skills LIKE ?"
+        args.append('%"' + skill + '"%')
+    for skill in f.get("no_skills") or []:
+        sql += " AND skills NOT LIKE ?"
+        args.append('%"' + skill + '"%')
     return sql, args
 
 
