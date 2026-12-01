@@ -8,8 +8,16 @@ from .common import EMAIL_RE, UA, finalize, fetch, is_fresh, strip_tags
 
 
 def total_from(html):
-    m = re.search(r"(\d[\d\s]{2,})\s*ваканси", strip_tags(html[:600000]))
-    return int(m.group(1).replace(" ", "")) if m else None
+    """Счётчик «найдено N вакансий». Ищем по сырому HTML: в разметке число
+    лежит внутри вложенных тегов и после очистки склеивается с соседним текстом."""
+    for match in re.finditer(r"(\d[\d\s\u00a0]{2,})\s*ваканси", html):
+        try:
+            value = int(match.group(1).replace("\u00a0", "").replace(" ", ""))
+        except ValueError:
+            continue
+        if value >= 0:
+            return value
+    return None
 
 
 class Source:
@@ -104,6 +112,10 @@ class Source:
             got += new
             if new == 0:
                 break
+            # hh не всегда уважает text в небольших регионах: на глубоких страницах
+            # он подсовывает «похожие» вакансии. Заявленное число — жёсткий предел.
+            if total is not None and got >= total:
+                break
             time.sleep(0.15)
         return used, total, got
 
@@ -111,12 +123,10 @@ class Source:
                on_progress=None, max_pages=100, detail_limit=500, budget=1200):
         items, seen, used = [], set(), 0
         areas = (region or {}).get("areas") or []
-        if areas:
-            area_ids = list(areas)
-        elif self.sweep:
-            area_ids = self.areas() or [None]  # без списка — хотя бы один общий запрос
-        else:
-            area_ids = [None]
+        # обход регионов убран: в маленьких регионах hh игнорирует text и отдаёт
+        # «похожие» вакансии — в выборку лез рынок Узбекистана и Елабуги.
+        # Честный путь: один общий поиск (до 2000) + разрез по профессиям.
+        area_ids = list(areas) if areas else [None]
 
         for area in area_ids:
             if used >= budget:
@@ -134,16 +144,25 @@ class Source:
             if on_progress:
                 on_progress(len(items), "найдено %d" % len(items))
 
-            # регион упёрся в потолок 2000 — режем его по профессиям
-            if total and got < total and used < budget:
+            # режем по профессиям только когда упёрлись в потолок 2000;
+            # в разрез берём лишь карточки, где запрос реально упомянут
+            cap = max_pages * 20
+            if total and total > cap and got < total and used < budget:
+                words = [w.lower() for w in query.split() if len(w) > 2]
                 for role in self.roles():
                     if used >= budget or got >= total:
                         break
                     b2 = dict(base)
                     b2["professional_role"] = role
+                    before = len(items)
                     u2, rt, g2 = self._pages(b2, seen, items, 20, budget - used)
                     used += u2
                     got += g2
+                    if words:
+                        tail = items[before:]
+                        items[before:] = [i for i in tail
+                                          if any(w in i["title"].lower() for w in words)]
+                        got -= len(tail) - len(items[before:])
                     if on_progress:
                         on_progress(len(items), "найдено %d" % len(items))
 
