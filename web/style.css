@@ -133,14 +133,15 @@ button.primary:disabled { opacity: .5; cursor: default; }
 .stat .v small { font-size: 12px; color: var(--dim); font-weight: 500; }
 
 .tags { display: flex; flex-direction: column; gap: 7px; }
-.tagrow { display: grid; grid-template-columns: 150px 1fr 40px 76px; gap: 10px; align-items: center; font-size: 12.5px; }
-.tagrow .acts { display: flex; gap: 4px; opacity: .45; }
-.tagrow:hover .acts { opacity: 1; }
-.tagrow .acts button {
-  background: none; border: 1px solid var(--line); color: #8b95a7; border-radius: 6px;
-  width: 22px; height: 20px; font-size: 12px; line-height: 1; cursor: pointer; padding: 0;
+.tagrow { display: grid; grid-template-columns: 150px 1fr 40px 22px; gap: 10px; align-items: center; font-size: 12.5px; }
+.tagrow.click { cursor: pointer; border-radius: 8px; padding: 2px 4px; margin: -2px -4px; }
+.tagrow.click:hover { background: #1b212b; }
+.tagrow .x {
+  background: none; border: 0; color: #4c5566; font-size: 13px; cursor: pointer;
+  opacity: 0; line-height: 1; padding: 2px 4px; border-radius: 6px;
 }
-.tagrow .acts button:hover { color: var(--accent); border-color: #2c6b53; }
+.tagrow.click:hover .x { opacity: 1; }
+.tagrow .x:hover { color: var(--bad); background: #2a1d1f; }
 .skillbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 14px; }
 .skillbar .lbl { color: var(--dim); font-size: 12px; }
 .skillbar .muted { color: #4c5566; font-size: 12px; }
