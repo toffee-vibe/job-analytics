@@ -17,11 +17,14 @@ SOURCES = {
     "remoteok": ("app.sources.remoteok", "AM"),
     "remotive": ("app.sources.remotive", "AM"),
     "himalayas": ("app.sources.himalayas", "AM"),
+    "jobicy": ("app.sources.jobicy", "AM"),
+    "arbeitnow": ("app.sources.arbeitnow", "EU"),
+    "bsj": ("app.sources.berlinstartupjobs", "EU"),
     "nomads": ("app.sources.nomads", "AM"),
     "wwr": ("app.sources.wwr", "AM"),
 }
 
-ZONES = {"CIS": ["RU"], "EU": ["RS"], "AM": ["AM"]}
+ZONES = {"CIS": ["RU"], "EU": ["RS", "EU"], "AM": ["AM"]}
 
 
 def available_sources():

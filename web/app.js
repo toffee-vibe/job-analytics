@@ -97,7 +97,7 @@ function syncSourcesToRegion() {
   });
   const hint = $("#regions-hint");
   const list = selectedRegions().map((r) => r.name);
-  hint.textContent = list.length ? list.join(", ") : "ничего не выбрано";
+  hint.textContent = list.length ? list.join(", ") : "без фильтра — все площадки";
 }
 
 function leave(id) {
@@ -312,7 +312,7 @@ async function init() {
     const err = $("#form-error");
     err.textContent = "";
     const query = $("#f-query").value.trim();
-    if (!regions.length) { err.textContent = "Выбери, откуда собирать."; return; }
+
     const salary = $("#f-salary").value.trim();
     const sources = $$("#f-sources input:checked").map((i) => i.value);
     const regions = selectedRegions();
