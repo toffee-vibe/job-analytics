@@ -11,7 +11,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from ....domain.shared.money import Currency, Money, Period
 from ....domain.vacancies.collection import Collection, CollectionStatus, Region
 from ....domain.vacancies.vacancy import Company, Skills, Vacancy
-from .models import collections, vacancies
+from .models import collections, settings, vacancies
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -92,11 +92,40 @@ class SqlAlchemyCollectionRepository:
             result = conn.execute(delete(collections).where(collections.c.id == collection_id))
             return bool(result.rowcount)
 
+    def fail_stale(self, reason: str) -> int:
+        """Сбор, прерванный перезапуском, не должен висеть в статусе running."""
+        with self._engine.begin() as conn:
+            result = conn.execute(
+                update(collections)
+                .where(collections.c.status == CollectionStatus.RUNNING.value)
+                .values(status=CollectionStatus.FAILED.value, error=reason,
+                        finished_at=datetime.now().isoformat(timespec="seconds")))
+            return int(result.rowcount or 0)
+
     def count_vacancies(self, collection_id: int) -> int:
         with self._engine.connect() as conn:
             return conn.execute(
                 select(func.count()).select_from(vacancies)
                 .where(vacancies.c.collection_id == collection_id)).scalar_one()
+
+
+class SqlAlchemySettingsRepository:
+    """Пользовательские настройки: каналы Telegram и шаблон разбора."""
+
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def get(self, key: str) -> str | None:
+        with self._engine.connect() as conn:
+            row = conn.execute(select(settings.c.value).where(settings.c.key == key)).first()
+        return row.value if row else None
+
+    def set(self, key: str, value: str) -> None:
+        statement = sqlite_insert(settings).values(key=key, value=value)
+        statement = statement.on_conflict_do_update(
+            index_elements=["key"], set_={"value": value})
+        with self._engine.begin() as conn:
+            conn.execute(statement)
 
 
 class SqlAlchemyVacancyRepository:

@@ -1,47 +1,94 @@
+"""Telegram: читаем публичные превью каналов.
+
+Каналы задаются пользователем в интерфейсе (t.me/s/<channel>), плюс есть
+набор по умолчанию. Шаблон разбора — JSON с регулярками:
+    {"title": "...", "company": "...", "salary": "..."}
+"""
+from __future__ import annotations
+
 import html as htmllib
+import json
 import re
 import time
 
-from .common import EMAIL_RE, finalize, fetch, parse_salary, strip_tags
+from .common import EMAIL_RE, finalize, fetch, parse_salary, strip_tags_lines
 
 NAME = "telegram"
-CHANNELS = ["forpython", "vacansii_it", "rabota_python", "itvacancy"]
+DEFAULT_CHANNELS = ("forpython", "vacansii_it", "rabota_python", "itvacancy")
 
 
-def search(query, salary_from=None, exclude_no_salary=False, region=None,
-           on_progress=None, max_pages=2, detail_limit=0):
-    words = [w.lower() for w in query.split() if len(w) > 2]
-    items = []
-    for ch in CHANNELS:
+def _normalize(channel: str) -> str:
+    name = channel.strip().rstrip("/")
+    for prefix in ("https://t.me/s/", "https://t.me/", "t.me/s/", "t.me/", "@"):
+        if name.startswith(prefix):
+            name = name[len(prefix):]
+    return name.split("?")[0]
+
+
+def _grab(text: str, pattern: str | None, default: str = "") -> str:
+    if not pattern:
+        return default
+    try:
+        match = re.search(pattern, text, re.IGNORECASE | re.MULTILINE)
+    except re.error:
+        return default
+    if not match:
+        return default
+    return (match.group(1) if match.groups() else match.group(0)).strip() or default
+
+
+def search(criteria, progress=None) -> list[dict]:
+    words = [w.lower() for w in criteria.query.split() if len(w) > 2]
+    template = criteria.template or {}
+    channels = [_normalize(c) for c in criteria.channels] or list(DEFAULT_CHANNELS)
+    channels = [c for c in dict.fromkeys(channels) if c]
+
+    items: list[dict] = []
+    for channel in channels:
         before = None
-        for page in range(max_pages):
-            url = "https://t.me/s/" + ch + (("?before=" + str(before)) if before else "")
+        for page in range(2):
+            url = "https://t.me/s/" + channel + (("?before=" + str(before)) if before else "")
             try:
-                h = fetch(url)
+                html = fetch(url)
             except Exception:
                 break
-            posts = re.findall(r'data-post="([^"]+)"(.*?)(?=data-post="|\Z)', h, re.S)
+            posts = re.findall(r'data-post="([^"]+)"(.*?)(?=data-post="|\Z)', html, re.S)
             if not posts:
                 break
             for post_id, body in posts:
                 post_date = re.search(r'<time[^>]*datetime="([^"]+)"', body)
-                m = re.search(r'class="[^"]*tgme_widget_message_text[^"]*"[^>]*>(.*?)</div>\s*<div class="tgme_widget_message_footer', body, re.S)
-                if not m:
+                match = re.search(
+                    r'class="[^"]*tgme_widget_message_text[^"]*"[^>]*>(.*?)</div>\s*'
+                    r'<div class="tgme_widget_message_footer', body, re.S)
+                if not match:
                     continue
-                text = strip_tags(htmllib.unescape(m.group(1)))
+                text = strip_tags_lines(htmllib.unescape(match.group(1)))
                 if not text or len(text) < 40:
                     continue
                 blob = text.lower()
                 if words and not any(w in blob for w in words):
                     continue
-                lo, hi, cur = parse_salary(text)
-                first = re.split(r"[\n.!?]", text)[0][:120].strip()
+
+                first_line = re.split(r"[\n.!?]", text)[0][:120].strip()
+                title = _grab(text, template.get("title"), first_line) or text[:80]
+                company = _grab(text, template.get("company"), "")
+                region = _grab(text, template.get("region"), "") or None
+                salary_pattern = template.get("salary")
+                lo = hi = None
+                cur = "RUB"
+                if salary_pattern:
+                    raw_salary = _grab(text, salary_pattern)
+                    if raw_salary:
+                        lo, hi, cur = parse_salary(raw_salary)
+                if lo is None and hi is None and not salary_pattern:
+                    lo, hi, cur = parse_salary(text)
+
+                email_match = EMAIL_RE.search(text)
                 items.append({
                     "source": NAME, "url": "https://t.me/" + post_id,
-                    "title": first or text[:80], "company": "",
+                    "title": title, "company": company,
                     "salary_min": lo, "salary_max": hi, "currency": cur,
-                    "region": None, "email": (EMAIL_RE.search(text).group(0)
-                                               if EMAIL_RE.search(text) else None),
+                    "region": region, "email": email_match.group(0) if email_match else None,
                     "description": text[:4000], "skills": [],
                     "published_at": post_date.group(1)[:19] if post_date else None,
                 })
@@ -49,9 +96,9 @@ def search(query, salary_from=None, exclude_no_salary=False, region=None,
             if not ids:
                 break
             before = min(ids)
-            if on_progress:
-                on_progress(len(items), "%s: %d" % (ch, len(items)))
+            if progress:
+                progress(len(items), "%s: %d" % (channel, len(items)))
             time.sleep(0.3)
-        if on_progress:
-            on_progress(len(items), "найдено %d" % len(items))
-    return finalize(items, salary_from, exclude_no_salary, region and region.get("name"))
+    if progress:
+        progress(len(items), "найдено %d" % len(items))
+    return finalize(items, criteria.salary_from, criteria.only_with_salary)

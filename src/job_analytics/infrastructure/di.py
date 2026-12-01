@@ -11,8 +11,15 @@ from ..application.commands import (
     DeleteCollectionHandler,
     StartCollection,
     StartCollectionHandler,
+    UpdateTelegramSettings,
+    UpdateTelegramSettingsHandler,
 )
-from ..application.ports import CollectionRepository, TaskRunner, VacancyRepository
+from ..application.ports import (
+    CollectionRepository,
+    SettingsRepository,
+    TaskRunner,
+    VacancyRepository,
+)
 from ..application.queries import (
     CollectionAnalysisHandler,
     CollectionAnalysisQuery,
@@ -20,10 +27,13 @@ from ..application.queries import (
     CollectionLinksQuery,
     ListCollections,
     ListCollectionsHandler,
+    TelegramSettingsHandler,
+    TelegramSettingsQuery,
 )
 from .persistence.sqlalchemy.engine import make_engine
 from .persistence.sqlalchemy.repository import (
     SqlAlchemyCollectionRepository,
+    SqlAlchemySettingsRepository,
     SqlAlchemyVacancyRepository,
 )
 from .runner import ThreadRunner
@@ -53,6 +63,10 @@ class StorageProvider(Provider):
     def vacancies(self, engine: Engine) -> SqlAlchemyVacancyRepository:
         return SqlAlchemyVacancyRepository(engine)
 
+    @provide(provides=SettingsRepository)
+    def settings(self, engine: Engine) -> SqlAlchemySettingsRepository:
+        return SqlAlchemySettingsRepository(engine)
+
 
 class ApplicationProvider(Provider):
     scope = Scope.APP
@@ -66,8 +80,9 @@ class ApplicationProvider(Provider):
         return SOURCES
 
     @provide
-    def collect(self, collections: CollectionRepository, vacancies: VacancyRepository) -> CollectVacancies:
-        return CollectVacancies(collections, vacancies, SOURCES)
+    def collect(self, collections: CollectionRepository, vacancies: VacancyRepository,
+                settings: SettingsRepository) -> CollectVacancies:
+        return CollectVacancies(collections, vacancies, SOURCES, settings)
 
     @provide
     def command_bus(
@@ -75,10 +90,12 @@ class ApplicationProvider(Provider):
         collections: CollectionRepository,
         runner: TaskRunner,
         collect: CollectVacancies,
+        settings: SettingsRepository,
     ) -> CommandBus:
         bus = CommandBus()
         bus.register(StartCollection, StartCollectionHandler(collections, runner, collect))
         bus.register(DeleteCollection, DeleteCollectionHandler(collections))
+        bus.register(UpdateTelegramSettings, UpdateTelegramSettingsHandler(settings))
         return bus
 
     @provide
@@ -86,11 +103,13 @@ class ApplicationProvider(Provider):
         self,
         collections: CollectionRepository,
         vacancies: VacancyRepository,
+        settings: SettingsRepository,
     ) -> QueryBus:
         bus = QueryBus()
         bus.register(ListCollections, ListCollectionsHandler(collections))
         bus.register(CollectionAnalysisQuery, CollectionAnalysisHandler(collections, vacancies))
         bus.register(CollectionLinksQuery, CollectionLinksHandler(collections, vacancies))
+        bus.register(TelegramSettingsQuery, TelegramSettingsHandler(settings))
         return bus
 
     @provide

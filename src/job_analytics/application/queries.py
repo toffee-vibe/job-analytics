@@ -26,6 +26,24 @@ class ListCollectionsHandler:
 
 
 @dataclass(frozen=True, slots=True)
+class TelegramSettingsQuery:
+    pass
+
+
+@dataclass(slots=True)
+class TelegramSettingsHandler:
+    settings: object  # SettingsRepository
+
+    def __call__(self, _: TelegramSettingsQuery) -> dict:
+        channels = self.settings.get("telegram_channels") or ""
+        template = self.settings.get("telegram_template") or ""
+        return {
+            "channels": [c.strip() for c in channels.split(",") if c.strip()],
+            "template": template,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class CollectionAnalysisQuery:
     collection_id: int
     filters: AnalysisFilters = AnalysisFilters()

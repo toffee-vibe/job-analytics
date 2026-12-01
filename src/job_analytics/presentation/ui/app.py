@@ -4,8 +4,13 @@ from __future__ import annotations
 from nicegui import ui
 
 from ...application.bus import CommandBus, QueryBus
-from ...application.commands import DeleteCollection, StartCollection
-from ...application.queries import CollectionAnalysisQuery, CollectionLinksQuery, ListCollections
+from ...application.commands import DeleteCollection, StartCollection, UpdateTelegramSettings
+from ...application.queries import (
+    CollectionAnalysisQuery,
+    CollectionLinksQuery,
+    ListCollections,
+    TelegramSettingsQuery,
+)
 from ...domain.vacancies.collection import Region
 from ...domain.vacancies.filters import AnalysisFilters
 
@@ -101,6 +106,22 @@ def _collect_panel(container, queries, commands) -> None:  # noqa: ANN001
              for s in catalog}, multiple=True,
                             label="Площадки", value=[s["key"] for s in catalog]) \
             .props("use-chips outlined").classes("w-full")
+
+        settings = queries().dispatch(TelegramSettingsQuery())
+        channels = ui.input("Свои Telegram-каналы (через запятую)",
+                            value=", ".join(settings["channels"])).classes("w-full")
+        template = ui.textarea(
+            "Шаблон разбора поста (JSON: title/company/salary/region)",
+            value=settings["template"]).classes("w-full")
+
+        def save_settings() -> None:
+            commands().dispatch(UpdateTelegramSettings(
+                channels=tuple(c.strip() for c in (channels.value or "").split(",") if c.strip()),
+                template=template.value or "",
+            ))
+            ui.notify("Настройки Telegram сохранены", type="positive")
+
+        ui.button("Сохранить настройки Telegram", on_click=save_settings).props("flat")
 
         def start() -> None:
             if not query.value:

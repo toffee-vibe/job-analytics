@@ -28,6 +28,8 @@ class Source:
         self.sweep = sweep
         self._areas = None
         self._roles = None
+        self.declared_total = None
+        self.last_error = None
 
     def areas(self):
         """На один запрос hh отдаёт 2000 вакансий (100 страниц по 20), поэтому
@@ -61,18 +63,34 @@ class Source:
 
     def _pages(self, base, seen, items, pages, limit):
         used, total, got = 0, None, 0
+        self.last_error = None
+        failures = 0
         for page in range(pages):
             if used >= limit:
                 break
             params = dict(base)
             params["page"] = str(page)
             used += 1
-            try:
-                html = fetch(self.base + "/search/vacancy?" + urllib.parse.urlencode(params))
-            except Exception:
-                break
+            html = None
+            # одна упавшая страница не должна обнулять весь сбор: пробуем ещё раз,
+            # а если не вышло — идём к следующей, пока не поймаем три ошибки подряд
+            for attempt in range(2):
+                try:
+                    html = fetch(self.base + "/search/vacancy?" + urllib.parse.urlencode(params))
+                    failures = 0
+                    break
+                except Exception as exc:  # noqa: BLE001
+                    self.last_error = str(exc)
+                    if attempt == 0:
+                        time.sleep(2)
+            if html is None:
+                failures += 1
+                if failures >= 3:
+                    break
+                continue
             if total is None:
                 total = total_from(html)
+                self.declared_total = total
             blocks = html.split('data-qa="vacancy-serp__vacancy"')
             if len(blocks) <= 1:
                 break
@@ -162,8 +180,17 @@ class Source:
                         on_progress(len(items), "найдено %d" % len(items))
 
         items = finalize(items, salary_from, exclude_no_salary, region and region.get("name"))
+        declared = getattr(self, "declared_total", None)
         if on_progress:
-            on_progress(len(items), "подходящих %d" % len(items))
+            if declared and len(items) < declared:
+                # hh показывает в выдаче одни и те же карточки на разных страницах,
+                # поэтому «найдено N» больше реально доступного
+                note = "собрано %d; hh заявляет %d (в выдаче есть повторы)" % (len(items), declared)
+            else:
+                note = "подходящих %d" % len(items)
+            if getattr(self, "last_error", None):
+                note += "; часть страниц не отдалась: %s" % self.last_error[:80]
+            on_progress(len(items), note)
 
         for i, it in enumerate(items[:detail_limit]):
             try:

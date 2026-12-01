@@ -8,6 +8,7 @@ from dishka import make_async_container, make_container
 from dishka.integrations.fastapi import setup_dishka
 from nicegui import ui
 
+from .application.ports import CollectionRepository
 from .infrastructure.di import ApplicationProvider, SettingsProvider, StorageProvider
 from .infrastructure.logging_setup import setup_logging
 from .presentation.api.app import create_app
@@ -22,6 +23,10 @@ def main() -> None:
     # поэтому контейнеров два, провайдеры одни и те же.
     api_container = make_async_container(*providers)
     ui_container = make_container(*providers)
+    stale = ui_container.get(CollectionRepository).fail_stale(
+        "сбор прерван перезапуском сервера")
+    if stale:
+        log.warning("stale_collections_failed", count=stale)
     app = create_app()
     setup_dishka(api_container, app)
     register_ui(app, ui_container)

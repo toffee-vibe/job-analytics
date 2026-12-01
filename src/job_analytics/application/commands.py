@@ -39,6 +39,23 @@ class StartCollectionHandler:
 
 
 @dataclass(frozen=True, slots=True)
+class UpdateTelegramSettings:
+    """Пользователь задаёт свои каналы и шаблон разбора поста."""
+
+    channels: tuple[str, ...]
+    template: str = ""
+
+
+@dataclass(slots=True)
+class UpdateTelegramSettingsHandler:
+    settings: object  # SettingsRepository
+
+    def __call__(self, command: UpdateTelegramSettings) -> None:
+        self.settings.set("telegram_channels", ",".join(c.strip() for c in command.channels))
+        self.settings.set("telegram_template", command.template.strip())
+
+
+@dataclass(frozen=True, slots=True)
 class DeleteCollection:
     collection_id: int
 

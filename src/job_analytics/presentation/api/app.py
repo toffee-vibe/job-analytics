@@ -1,6 +1,7 @@
 """FastAPI-слой: тонкие ручки, вся логика в сценариях."""
 from __future__ import annotations
 
+import json
 from dataclasses import asdict
 
 from dishka.integrations.fastapi import FromDishka, inject
@@ -8,8 +9,17 @@ from fastapi import APIRouter, FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from ...application.bus import CommandBus, QueryBus
-from ...application.commands import DeleteCollection, StartCollection
-from ...application.queries import CollectionAnalysisQuery, CollectionLinksQuery, ListCollections
+from ...application.commands import (
+    DeleteCollection,
+    StartCollection,
+    UpdateTelegramSettings,
+)
+from ...application.queries import (
+    CollectionAnalysisQuery,
+    CollectionLinksQuery,
+    ListCollections,
+    TelegramSettingsQuery,
+)
 from ...domain.vacancies.collection import Region
 from ...domain.vacancies.filters import AnalysisFilters
 
@@ -18,6 +28,11 @@ class RegionModel(BaseModel):
     country: str = "RU"
     name: str = Field(min_length=1, max_length=100)
     area: str | None = None
+
+
+class TelegramSettingsModel(BaseModel):
+    channels: list[str] = Field(default_factory=list)
+    template: str = ""
 
 
 class StartCollectionRequest(BaseModel):
@@ -129,6 +144,26 @@ def create_app() -> FastAPI:
         if not bus.dispatch(DeleteCollection(collection_id)):
             raise HTTPException(status_code=404, detail="сбор не найден")
         return {"deleted": collection_id}
+
+    @api.get("/settings/telegram")
+    @inject
+    async def get_telegram(bus: FromDishka[QueryBus]) -> dict:
+        return bus.dispatch(TelegramSettingsQuery())
+
+    @api.put("/settings/telegram")
+    @inject
+    async def put_telegram(payload: TelegramSettingsModel,
+                           bus: FromDishka[CommandBus]) -> dict:
+        if payload.template.strip():
+            try:
+                parsed = json.loads(payload.template)
+            except ValueError as exc:
+                raise HTTPException(status_code=422,
+                                    detail="шаблон должен быть JSON") from exc
+            if not isinstance(parsed, dict):
+                raise HTTPException(status_code=422, detail="шаблон должен быть объектом")
+        bus.dispatch(UpdateTelegramSettings(tuple(payload.channels), payload.template))
+        return {"ok": True}
 
     app.include_router(api)
     return app

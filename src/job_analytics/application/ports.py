@@ -17,6 +17,13 @@ class SearchCriteria:
     only_with_salary: bool = False
     areas: tuple[str, ...] = ()
     region_name: str | None = None
+    channels: tuple[str, ...] = ()      # свои Telegram-каналы
+    template: dict | None = None        # шаблон разбора поста
+
+
+class SettingsRepository(Protocol):
+    def get(self, key: str) -> str | None: ...
+    def set(self, key: str, value: str) -> None: ...
 
 
 class CollectionRepository(Protocol):

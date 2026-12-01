@@ -51,6 +51,15 @@ def strip_tags(s):
     return re.sub(r"\s+", " ", htmllib.unescape(s)).strip()
 
 
+def strip_tags_lines(s):
+    """Как strip_tags, но сохраняет разбиение на строки — нужно для постов."""
+    s = re.sub(r"(?i)</?(p|div|br|li|h[1-6])[^>]*>", "\n", s or "")
+    s = re.sub(r"<[^>]+>", "", s)
+    lines = [re.sub(r"[ \t\u00a0]+", " ", line).strip()
+             for line in htmllib.unescape(s).splitlines()]
+    return "\n".join(line for line in lines if line)
+
+
 def parse_salary(text):
     """'от 150 000 до 250 000 ₽' -> (150000, 250000, 'RUB')"""
     if not text:

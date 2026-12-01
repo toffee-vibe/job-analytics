@@ -23,6 +23,12 @@ collections = Table(
     Column("finished_at", String(40)),
 )
 
+settings = Table(
+    "settings", metadata,
+    Column("key", String(100), primary_key=True),
+    Column("value", Text),
+)
+
 vacancies = Table(
     "vacancies", metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),

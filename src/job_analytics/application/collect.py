@@ -1,6 +1,7 @@
 """Сценарий сбора: каждая площадка — адаптер, домен решает, что сохранять."""
 from __future__ import annotations
 
+import json
 import traceback
 from datetime import datetime, timedelta, timezone
 from typing import Callable
@@ -18,12 +19,27 @@ class CollectVacancies:
         collections: CollectionRepository,
         vacancies: VacancyRepository,
         sources: dict[str, JobSource],
+        settings: object | None = None,
         max_age_days: int = MAX_AGE_DAYS,
     ) -> None:
         self._collections = collections
         self._vacancies = vacancies
         self._sources = sources
+        self._settings = settings
         self._max_age = timedelta(days=max_age_days)
+
+    def _telegram_settings(self) -> tuple[tuple[str, ...], dict | None]:
+        if self._settings is None:
+            return (), None
+        channels = self._settings.get("telegram_channels") or ""
+        template = self._settings.get("telegram_template") or ""
+        parsed_channels = tuple(
+            part.strip() for part in channels.split(",") if part.strip())
+        try:
+            parsed_template = json.loads(template) if template.strip() else None
+        except ValueError:
+            parsed_template = None
+        return parsed_channels, parsed_template
 
     def __call__(self, collection_id: int) -> None:
         collection = self._collections.get(collection_id)
@@ -49,11 +65,14 @@ class CollectVacancies:
                 collection.report(f"{source.name}: поиск")
                 self._collections.save(collection)
 
+                channels, template = self._telegram_settings()
                 criteria = SearchCriteria(
                     query=collection.query,
                     salary_from=collection.salary_from,
                     only_with_salary=collection.exclude_no_salary,
                     areas=tuple(collection.areas),
+                    channels=channels,
+                    template=template,
                     # текстовый фильтр по региону — только для выбранного города
                     region_name=(collection.regions[0].name
                                  if len(collection.regions) == 1 and collection.regions[0].area
