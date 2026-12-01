@@ -202,6 +202,10 @@ def analysis(cid, f):
     tags = {}
     for r in rows:
         for t in r["skills"]:
+            t = (t or "").strip()
+            # мусорные обрывки разметки: одна буква, запятая, пустая строка
+            if len(t) < 2 or len(t) > 40:
+                continue
             tags[t] = tags.get(t, 0) + 1
     dist = {}
     for r in rows:
