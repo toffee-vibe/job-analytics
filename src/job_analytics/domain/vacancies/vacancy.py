@@ -59,6 +59,16 @@ class Skills:
     def __len__(self) -> int:
         return len(self.items)
 
+    def merge(self, other: "Skills") -> "Skills":
+        """Объединение наборов: одна вакансия с двух площадок может отдать разные теги."""
+        merged = list(self.items)
+        seen = {s.name.lower() for s in merged}
+        for skill in other.items:
+            if skill.name.lower() not in seen:
+                merged.append(skill)
+                seen.add(skill.name.lower())
+        return Skills(tuple(merged))
+
     def contains(self, pattern: str) -> bool:
         return any(s.matches(pattern) for s in self.items)
 
@@ -113,6 +123,34 @@ class Vacancy:
         if published.tzinfo is None:
             published = published.replace(tzinfo=timezone.utc)
         return now - published <= max_age
+
+    @property
+    def fingerprint(self) -> str:
+        """Отпечаток для склейки дублей: одна вакансия на разных площадках.
+
+        Город входит в отпечаток намеренно: «менеджер» в Москве и в Казани —
+        разные вакансии, склеивать их нельзя.
+        """
+        title = " ".join(self.title.lower().split())
+        company = " ".join(self.company.name.lower().split())
+        city = " ".join((self.region or "").split(",")[0].lower().split())
+        return "|".join(part for part in (company, title, city) if part) or self.url
+
+    def merge(self, other: "Vacancy") -> "Vacancy":
+        """Склеивает дубль: навыки объединяются, остальное берётся где полнее."""
+        richer = other if (self.salary.is_empty and not other.salary.is_empty) else self
+        return Vacancy(
+            source=richer.source,
+            url=richer.url,
+            title=richer.title,
+            company=richer.company if richer.company else (self.company or other.company),
+            salary=richer.salary if not richer.salary.is_empty else (self.salary if not self.salary.is_empty else other.salary),
+            region=richer.region or self.region or other.region,
+            email=richer.email or self.email or other.email,
+            description=max((self.description, other.description), key=len),
+            skills=self.skills.merge(other.skills),
+            published_at=self.published_at or other.published_at,
+        )
 
     def has_skill(self, pattern: str) -> bool:
         return self.skills.contains(pattern)

@@ -60,6 +60,27 @@ class Counter:
     count: int
 
 
+def deduplicate(vacancies: Iterable[Vacancy]) -> tuple[tuple[Vacancy, ...], int]:
+    """Склеивает одну и ту же вакансию с разных площадок.
+
+    Для аналитики это обязательно: иначе вакансия, опубликованная на hh и
+    zarplata, считается дважды и завышает частоты. Для списка ссылок дубли
+    остаются — там нужны все адреса. Навыки объединяются.
+    """
+    grouped: dict[str, Vacancy] = {}
+    order: list[str] = []
+    merged = 0
+    for vacancy in vacancies:
+        key = vacancy.fingerprint
+        if key in grouped:
+            grouped[key] = grouped[key].merge(vacancy)
+            merged += 1
+        else:
+            grouped[key] = vacancy
+            order.append(key)
+    return tuple(grouped[key] for key in order), merged
+
+
 @dataclass(frozen=True, slots=True)
 class Analysis:
     vacancies: tuple[Vacancy, ...]
@@ -67,10 +88,14 @@ class Analysis:
     skills: tuple[Counter, ...]
     companies: tuple[Counter, ...]
     sources: tuple[Counter, ...]
+    duplicates: int = 0
 
     @classmethod
-    def build(cls, vacancies: Iterable[Vacancy]) -> "Analysis":
+    def build(cls, vacancies: Iterable[Vacancy], dedupe: bool = True) -> "Analysis":
         rows = tuple(vacancies)
+        duplicates = 0
+        if dedupe:
+            rows, duplicates = deduplicate(rows)
         monthly: list[float] = []
         for vacancy in rows:
             money: Money = vacancy.salary.monthly  # почасовка приводится к месяцу
@@ -101,4 +126,5 @@ class Analysis:
             skills=top(skills, 20),
             companies=top(companies, 20),
             sources=top(sources, 50),
+            duplicates=duplicates,
         )

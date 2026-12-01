@@ -70,6 +70,7 @@ class AnalysisView:
     skills: list[dict]
     companies: list[dict]
     sources: dict
+    duplicates: int
 
     @classmethod
     def of(cls, analysis: Analysis, collection: CollectionView) -> "AnalysisView":
@@ -86,4 +87,5 @@ class AnalysisView:
             skills=[{"name": c.name, "count": c.count} for c in analysis.skills],
             companies=[{"name": c.name, "count": c.count} for c in analysis.companies],
             sources={c.name: c.count for c in analysis.sources},
+            duplicates=analysis.duplicates,
         )

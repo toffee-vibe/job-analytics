@@ -13,7 +13,7 @@ from job_analytics.application.queries import (
 from job_analytics.domain.shared.money import Money
 from job_analytics.domain.vacancies.collection import Collection, Region
 from job_analytics.domain.vacancies.filters import AnalysisFilters
-from job_analytics.domain.vacancies.vacancy import Skills, Vacancy
+from job_analytics.domain.vacancies.vacancy import Company, Skills, Vacancy
 from job_analytics.infrastructure.persistence.sqlite.repository import (
     SqliteCollectionRepository,
     SqliteDatabase,
@@ -83,3 +83,21 @@ class RepositoryTest(unittest.TestCase):
             CollectionLinksQuery(collection.id, AnalysisFilters(skills=("C++",))))
         self.assertEqual(len(links), 1)
         self.assertIn("hh.ru", links[0].url)
+
+    def test_duplicates_merged_in_analysis_but_kept_in_links(self):
+        collection = self._collection()
+        self.vacancies.save_many(collection.id, [
+            Vacancy(source="hh.ru", url="https://hh.ru/vacancy/10", title="Python",
+                    company=Company("Сбер"), skills=Skills.parse(["Python"])),
+            Vacancy(source="zarplata.ru", url="https://zarplata.ru/vacancy/10", title="Python",
+                    company=Company("сбер"), skills=Skills.parse(["Docker"])),
+        ])
+        analysis = CollectionAnalysisHandler(self.collections, self.vacancies)(
+            CollectionAnalysisQuery(collection.id, AnalysisFilters()))
+        self.assertEqual(analysis.count, 1)
+        self.assertEqual(analysis.duplicates, 1)
+        self.assertEqual({s["name"] for s in analysis.skills}, {"Python", "Docker"})
+
+        links = CollectionLinksHandler(self.collections, self.vacancies)(
+            CollectionLinksQuery(collection.id, AnalysisFilters()))
+        self.assertEqual(len(links), 2)  # ссылки не склеиваем

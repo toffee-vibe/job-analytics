@@ -7,7 +7,8 @@ from job_analytics.domain.vacancies.vacancy import Company, Skills, Vacancy
 
 def vacancy(amount, currency=Currency.RUB, company="Acme", skills=("Python",), period=Period.MONTH):
     return Vacancy(
-        source="tests", url=f"https://x/{amount}/{company}/{skills}/{period}", title="t",
+        source="tests", url=f"https://x/{amount}/{company}/{skills}/{period}",
+        title=f"вакансия {amount} {period.value} {','.join(skills)}",
         company=Company(company),
         salary=Money(amount, None, currency, period),
         skills=Skills.parse(list(skills)),
@@ -65,3 +66,24 @@ class AnalysisTest(unittest.TestCase):
         analysis = Analysis.build([])
         self.assertEqual(analysis.vacancies, ())
         self.assertIsNone(analysis.salary.median)
+
+    def test_cross_source_duplicates_are_merged(self):
+        first = Vacancy(source="hh.ru", url="https://hh/1", title="Python-разработчик",
+                        company=Company("Сбер"), salary=Money(100_000, 200_000),
+                        skills=Skills.parse(["Python", "SQL"]))
+        second = Vacancy(source="zarplata.ru", url="https://zp/9", title=" python-разработчик ",
+                         company=Company("сбер"), skills=Skills.parse(["Python", "Docker"]))
+        analysis = Analysis.build([first, second])
+        self.assertEqual(len(analysis.vacancies), 1)
+        self.assertEqual(analysis.duplicates, 1)
+        names = {s.name for s in analysis.vacancies[0].skills}
+        self.assertEqual(names, {"Python", "SQL", "Docker"})
+        # зарплата берётся у той записи, где она есть
+        self.assertEqual(analysis.vacancies[0].salary.min, 100_000)
+
+    def test_dedupe_can_be_disabled(self):
+        rows = [
+            Vacancy(source="a", url="https://a/1", title="t", company=Company("c")),
+            Vacancy(source="b", url="https://b/1", title="t", company=Company("c")),
+        ]
+        self.assertEqual(len(Analysis.build(rows, dedupe=False).vacancies), 2)

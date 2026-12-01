@@ -244,7 +244,8 @@ async function renderAnalysis() {
   pane.innerHTML =
     '<div class="panel"><h3>' + esc(c.title) + '</h3>' +
     '<p class="sub">' + esc(c.query) + " · всего в сборе: " + data.collection.found +
-    " · в анализе: " + data.count + " · с зарплатой: " + data.with_salary + "</p>" +
+    " · в анализе: " + data.count + " · с зарплатой: " + data.with_salary +
+    (data.duplicates ? " · склеено дублей: " + data.duplicates : "") + "</p>" +
     '<div class="filters">' +
       '<span class="lbl">фильтры анализа</span>' +
       '<input type="number" data-f="salary_from" placeholder="зарплата от" value="' + esc(f.salary_from || "") + '">' +
