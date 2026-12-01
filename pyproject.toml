@@ -1,33 +1,46 @@
 [build-system]
-requires = ["setuptools>=68"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
 
 [project]
 name = "job-analytics"
-version = "0.2.0"
+version = "0.3.0"
 description = "Сбор вакансий с job-бордов и аналитика рынка: зарплаты, навыки, компании"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "job-analytics" }]
-keywords = ["jobs", "vacancies", "analytics", "scraping", "ddd", "cqrs"]
+keywords = ["jobs", "vacancies", "analytics", "scraping", "ddd", "cqrs", "fastapi", "nicegui"]
 classifiers = [
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
+  "Framework :: FastAPI",
   "Operating System :: OS Independent",
 ]
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "nicegui>=2.0",
+  "dishka>=1.5",
+  "sqlalchemy>=2.0",
+  "structlog>=24.0",
+  "httpx>=0.27",
+  "selectolax>=0.3.21",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.24"]
 
 [project.scripts]
 job-analytics = "job_analytics.__main__:main"
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[tool.hatch.build.targets.wheel]
+packages = ["src/job_analytics"]
 
-[tool.setuptools.package-data]
-"job_analytics.presentation" = ["web/*"]
-
-[tool.setuptools.dynamic]
-version = { attr = "job_analytics.__version__" }
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"

@@ -1,127 +1,91 @@
 # job-analytics
 
 Собирает вакансии с job-бордов и показывает рынок: зарплаты, навыки, компании.
-Python без внешних зависимостей — SQLite и стандартная библиотека.
 
-![Сбор](docs/screen-collect.png)
-![Анализ](docs/screen-analysis.png)
+[![ci](https://github.com/toffee-vibe/job-analytics/actions/workflows/ci.yml/badge.svg)](https://github.com/toffee-vibe/job-analytics/actions/workflows/ci.yml)
 
-## Что умеет
+![Интерфейс](docs/screen-ui.png)
 
-- **Сбор.** Запрос, регионы и страны, «зарплата от», «только с зарплатой»,
-  выбор площадок. Сбор идёт в фоне, прогресс виден, упавшая площадка не ломает
-  остальные. Сбор удаляется вместе с вакансиями.
-- **Анализ.** Минимум, максимум, среднее, медиана, p10/p25/p75/p90, топ навыков
-  и компаний. Одна и та же вакансия с разных площадок склеивается (совпадение
-  компании, названия и города), навыки дублей объединяются — во «Ссылках» при
-  этом остаются все адреса. Фильтры (зарплата, навыки, компании, поиск) влияют только на
-  расчёт — данные не меняются. Навыки и компании ищутся по подстроке и
-  исключаются так же: «Сбер» ловит и «Сбер. IT», и «Тех-сбер».
-- **Ссылки.** Вакансия, дата публикации, зарплата, почта, фильтры те же.
-- Дата публикации берётся из выдачи или API, у hh.ru и zarplata.ru — со страницы
-  вакансии (первым N карточкам). Вакансии старше 120 дней отбрасываются там, где
-  дата известна; площадки без даты (habr, superjob, infostud, isbul, himalayas,
-  bsj) по возрасту не режутся — это видно по пустой колонке «Опубликована».
+## Стек
+
+- **FastAPI** — REST API, **NiceGUI** — интерфейс (три вкладки, один процесс).
+- **SQLAlchemy Core** как query builder, **SQLite** как хранилище.
+- **dishka** — DI-контейнер, **structlog** — структурные логи.
+- **httpx** — HTTP-транспорт парсеров, **selectolax** — разбор HTML.
+- **pytest** — тесты, **hatchling** — сборка пакета.
 
 ## Быстрый старт
 
 ```bash
-pip install -e .
-job-analytics            # http://127.0.0.1:8099
+uv sync --extra dev
+uv run job-analytics          # http://127.0.0.1:8099
 ```
 
-Без установки:
+Без установки: `PYTHONPATH=src python -m job_analytics`.
 
-```bash
-PYTHONPATH=src python -m job_analytics
-make run
-```
+Переменные окружения: `JOB_DB` (путь к базе, по умолчанию `data/app.db`),
+`PORT`, `HOST`, `LOG_LEVEL`.
 
-База — `data/app.db` (SQLite), путь меняется переменной `JOB_DB`, порт — `PORT`.
+## Что умеет
+
+- **Сбор.** Запрос, страны и города, «зарплата от», «только с зарплатой», выбор
+  площадок. Сбор идёт в фоне, прогресс виден, упавшая площадка не ломает
+  остальные, сбор удаляется вместе с вакансиями.
+- **Анализ.** Минимум, максимум, среднее, медиана, p10/p25/p75/p90, навыки и
+  компании. Дубли одной вакансии с разных площадок склеиваются (компания +
+  название + город), навыки объединяются; во «Ссылках» дубли остаются.
+- **Ссылки.** Вакансия, дата, зарплата, почта, фильтры.
 
 ## Архитектура
 
-DDD + Clean Architecture + CQRS: домен не знает про HTTP, SQL и парсеры;
-зависимости идут внутрь.
+DDD + Clean Architecture + CQRS: домен не знает про HTTP, SQL и парсеры.
 
 ```
 src/job_analytics/
-├── domain/                  # правила предметной области
-│   ├── shared/money.py      # Money, Currency, Period
-│   └── vacancies/
-│       ├── vacancy.py       # Vacancy, Skills, Company
-│       ├── collection.py    # Collection — агрегат со статусами
-│       ├── filters.py       # AnalysisFilters — что попадает в расчёт
-│       └── analysis.py      # Analysis, SalarySummary
-├── application/             # сценарии (use cases)
-│   ├── ports.py             # репозитории, источники, раннер
-│   ├── commands.py          # StartCollection, DeleteCollection
-│   ├── queries.py           # ListCollections, Analysis, Links
-│   ├── collect.py           # сценарий сбора
-│   ├── bus.py               # CommandBus и QueryBus
-│   └── dto.py               # модели для веба
+├── domain/                  # Money, Vacancy, Collection, AnalysisFilters, Analysis
+├── application/             # порты, команды, запросы, шины, сценарий сбора
 ├── infrastructure/
-│   ├── persistence/sqlite/  # схема и репозитории
-│   └── scrapers/            # 16 адаптеров площадок
-├── presentation/web/        # HTTP-слой и статика
-└── container.py             # сборка зависимостей
+│   ├── persistence/sqlalchemy/   # модели и репозитории
+│   ├── scrapers/                 # 16 адаптеров площадок
+│   ├── di.py                     # провайдеры dishka
+│   ├── runner.py                 # фоновые потоки
+│   └── logging_setup.py          # structlog
+└── presentation/
+    ├── api/                      # FastAPI-роуты
+    └── ui/                       # NiceGUI-страницы
 ```
+
+**CQRS.** `CommandBus` и `QueryBus` — разные типы: команды меняют состояние и
+возвращают идентификатор, запросы только читают.
+
+**DI.** Всё собирается в `infrastructure/di.py`; FastAPI получает зависимости
+через `FromDishka`, NiceGUI — из синхронного контейнера.
 
 Подробнее — [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-**CQRS.** Чтение и запись разведены: `StartCollection` создаёт агрегат и
-запускает сценарий сбора, а `CollectionAnalysisQuery` собирает DTO только из
-доменных объектов. Команды ничего не возвращают, кроме идентификатора.
-
-**Rich domain model.** `Money` сам знает про период и приводит почасовку к
-месяцу, `Vacancy` — про свежесть и навыки, `Collection` — про допустимые
-переходы статусов, `AnalysisFilters` — что попадает в расчёт. Сервисный слой
-их только вызывает.
-
 ## Площадки
 
-| Ключ | Сайт | Страна |
-|---|---|---|
-| hh | hh.ru | Россия |
-| zarplata | zarplata.ru | Россия |
-| habr | career.habr.com | Россия |
-| superjob | superjob.ru | Россия |
-| rabota | rabota.ru | Россия |
-| telegram | публичные превью каналов | Россия |
-| infostud | poslovi.infostud.com | Европа |
-| isbul | isbul.net | Турция |
-| remoteok | remoteok.com | Америка |
-| remotive | remotive.com | Америка |
-| himalayas | himalayas.app | Америка |
-| nomads | workingnomads.co | Америка |
-| wwr | weworkremotely.com | Америка |
-| jobicy | jobicy.com | Америка |
-| arbeitnow | arbeitnow.com | Европа |
-| bsj | berlinstartupjobs.com | Европа |
+hh.ru, zarplata.ru, career.habr.com, superjob.ru, rabota.ru, Telegram-каналы,
+poslovi.infostud.com (Сербия), isbul.net (Турция), remoteok.com, remotive.com,
+himalayas.app, workingnomads.co, weworkremotely.com, jobicy.com,
+arbeitnow.com, berlinstartupjobs.com.
 
 Новая площадка — модуль в `infrastructure/scrapers` с функцией `search()` и
 строка в `registry.py`.
 
 ## Тесты
 
-55 тестов: домен, фильтры, репозитории, сценарий сбора (включая «одна площадка
-упала — остальные доработали») и разбор HTTP-фильтров.
-
 ```bash
-make test
-# или
-PYTHONPATH=src python -m unittest discover -s tests -v
+uv run pytest -q        # 45 тестов
 ```
 
 ## Ограничения
 
-- hh отдаёт 2 000 вакансий на запрос (100 страниц по 20), поэтому запрос
-  дробится по регионам и странам, а при упоре в потолок — ещё и по профессиям.
-- hh.ru не публикует почты, LinkedIn и Indeed закрыты для анонимных запросов.
-- Навыки разбираются со страницы вакансии; там, где такого блока нет, их
-  догружает `scripts/enrich.py` (повторный проход по ссылкам).
-- Регион внутри страны режет только hh.ru — остальные площадки не отдают город
-  в выдаче.
+- hh.ru отдаёт до 2000 вакансий на запрос; в маленьких регионах игнорирует
+  текстовый запрос, поэтому региональный обход убран — берём общий поиск.
+- Почты hh.ru не публикует, LinkedIn и Indeed закрыты для анонимных запросов.
+- Дата публикации известна не для всех площадок; без даты вакансия не отсекается
+  по возрасту.
 
 ## Лицензия
 

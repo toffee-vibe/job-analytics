@@ -1,52 +1,49 @@
-import gzip
 import html as htmllib
 import json
 import re
 import time
-import urllib.request
-import zlib
+
+import httpx
 
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/124.0 Safari/537.36")
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 
 
-def fetch(url, timeout=25):
-    req = urllib.request.Request(url, headers={
+_client = httpx.Client(
+    follow_redirects=True,
+    timeout=httpx.Timeout(25.0),
+    headers={
         "User-Agent": UA,
         "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.8",
         # hh.ru отвечает 406, если в Accept есть application/json
         "Accept": "text/html,application/xhtml+xml",
-    })
-    last = None
-    for attempt in range(2):
+    },
+)
+
+
+def fetch(url, timeout=25, retries=2):
+    """Один GET с повтором на сетевых сбоях: 429 и 5xx — не наш случай для ретрая
+    без паузы, поэтому просто пробуем ещё раз."""
+    last: Exception | None = None
+    for attempt in range(retries):
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
-                raw = r.read()
-                enc = (r.headers.get("Content-Encoding") or "").lower()
-            break
-        except Exception as e:  # таймауты и разрывы — повторяем один раз
-            last = e
-            if attempt == 0:
-                time.sleep(2)
-    else:
-        raise last
-    if enc == "gzip":
-        raw = gzip.decompress(raw)
-    elif enc == "deflate":
-        raw = zlib.decompress(raw)
-    return raw.decode("utf-8", "ignore")
+            response = _client.get(url, timeout=timeout)
+            response.raise_for_status()
+            return response.text
+        except httpx.HTTPError as exc:
+            last = exc
+            if attempt + 1 < retries:
+                time.sleep(1.5)
+    raise last  # type: ignore[misc]
 
 
 def fetch_json(url, timeout=25):
-    """Для API: many сайтов отвечают 406, если в Accept только html."""
-    req = urllib.request.Request(url, headers={
-        "User-Agent": UA,
-        "Accept": "application/json",
-        "Accept-Language": "en;q=0.9,ru;q=0.8",
-    })
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read().decode("utf-8", "ignore"))
+    """Для API: многие сайты отвечают 406, если в Accept только html."""
+    response = _client.get(url, timeout=timeout,
+                           headers={"Accept": "application/json"})
+    response.raise_for_status()
+    return response.json()
 
 
 def strip_tags(s):

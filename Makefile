@@ -1,15 +1,15 @@
-PYTHON ?= python3
+PYTHON ?= python
 
-.PHONY: run test enrich lint
+.PHONY: run test lint sync
+
+sync:
+	uv sync --extra dev
 
 run:
-	PYTHONPATH=src $(PYTHON) -m job_analytics
+	uv run job-analytics
 
 test:
-	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -v
-
-enrich:
-	PYTHONPATH=src $(PYTHON) scripts/enrich.py 2000
+	uv run pytest -q
 
 lint:
-	PYTHONPATH=src $(PYTHON) -m compileall -q src
+	uv run python -m compileall -q src

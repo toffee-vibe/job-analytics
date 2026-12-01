@@ -1,0 +1,140 @@
+"""Репозитории на SQLAlchemy Core: SQL живёт только здесь."""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from typing import Iterable
+
+from sqlalchemy import Engine, delete, func, insert, select, update
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+from ....domain.shared.money import Currency, Money, Period
+from ....domain.vacancies.collection import Collection, CollectionStatus, Region
+from ....domain.vacancies.vacancy import Company, Skills, Vacancy
+from .models import collections, vacancies
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+def _dt(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+class SqlAlchemyCollectionRepository:
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def add(self, collection: Collection) -> Collection:
+        with self._engine.begin() as conn:
+            result = conn.execute(insert(collections).values(
+                title=collection.title,
+                query=collection.query,
+                salary_from=collection.salary_from,
+                exclude_no_salary=int(collection.exclude_no_salary),
+                region=json.dumps(
+                    [{"country": r.country, "name": r.name, "area": r.area}
+                     for r in collection.regions], ensure_ascii=False),
+                sources=json.dumps(list(collection.sources)),
+                status=collection.status.value,
+                progress=collection.progress,
+                created_at=_iso(collection.created_at),
+            ))
+            collection.id = result.inserted_primary_key[0]
+            return collection
+
+    def save(self, collection: Collection) -> None:
+        with self._engine.begin() as conn:
+            conn.execute(update(collections)
+                         .where(collections.c.id == collection.id)
+                         .values(status=collection.status.value,
+                                 progress=collection.progress,
+                                 error=collection.error,
+                                 finished_at=_iso(collection.finished_at)))
+
+    @staticmethod
+    def _row_to_collection(row) -> Collection:  # noqa: ANN001
+        regions = json.loads(row.region or "[]")
+        return Collection(
+            id=row.id,
+            query=row.query,
+            sources=tuple(json.loads(row.sources)),
+            regions=tuple(Region(r.get("country", "RU"), r.get("name", ""), r.get("area"))
+                          for r in regions),
+            salary_from=row.salary_from,
+            exclude_no_salary=bool(row.exclude_no_salary),
+            status=CollectionStatus(row.status),
+            progress=row.progress or "",
+            error=row.error,
+            created_at=_dt(row.created_at) or datetime.now(),
+            finished_at=_dt(row.finished_at),
+        )
+
+    def get(self, collection_id: int) -> Collection | None:
+        with self._engine.connect() as conn:
+            row = conn.execute(select(collections).where(collections.c.id == collection_id)).first()
+        return self._row_to_collection(row) if row else None
+
+    def all(self) -> list[Collection]:
+        with self._engine.connect() as conn:
+            rows = conn.execute(select(collections).order_by(collections.c.id.desc())).all()
+        return [self._row_to_collection(r) for r in rows]
+
+    def delete(self, collection_id: int) -> bool:
+        with self._engine.begin() as conn:
+            conn.execute(delete(vacancies).where(vacancies.c.collection_id == collection_id))
+            result = conn.execute(delete(collections).where(collections.c.id == collection_id))
+            return bool(result.rowcount)
+
+    def count_vacancies(self, collection_id: int) -> int:
+        with self._engine.connect() as conn:
+            return conn.execute(
+                select(func.count()).select_from(vacancies)
+                .where(vacancies.c.collection_id == collection_id)).scalar_one()
+
+
+class SqlAlchemyVacancyRepository:
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def save_many(self, collection_id: int, vacancies_iter: Iterable[Vacancy]) -> int:
+        rows = [
+            dict(collection_id=collection_id, source=v.source, url=v.url, title=v.title,
+                 company=v.company.name, salary_min=v.salary.min, salary_max=v.salary.max,
+                 currency=v.salary.currency.value, period=v.salary.period.value,
+                 email=v.email, description=v.description,
+                 skills=json.dumps(v.skills.as_list(), ensure_ascii=False),
+                 region=v.region, published_at=_iso(v.published_at))
+            for v in vacancies_iter
+        ]
+        if not rows:
+            return 0
+        statement = sqlite_insert(vacancies).values(rows).on_conflict_do_nothing(
+            index_elements=["collection_id", "url"])
+        with self._engine.begin() as conn:
+            result = conn.execute(statement)
+            return int(result.rowcount or 0)
+
+    def by_collection(self, collection_id: int) -> list[Vacancy]:
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                select(vacancies).where(vacancies.c.collection_id == collection_id)
+                .order_by(vacancies.c.id.desc())).all()
+        return [
+            Vacancy(
+                source=row.source, url=row.url, title=row.title,
+                company=Company(row.company or ""),
+                salary=Money(row.salary_min, row.salary_max,
+                             Currency.parse(row.currency), Period.parse(row.period)),
+                region=row.region, email=row.email, description=row.description or "",
+                skills=Skills.parse(json.loads(row.skills or "[]")),
+                published_at=_dt(row.published_at),
+            )
+            for row in rows
+        ]

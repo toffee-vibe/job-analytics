@@ -2,9 +2,10 @@ import json
 import re
 import time
 import urllib.parse
-import urllib.request
 
-from .common import EMAIL_RE, UA, finalize, fetch, is_fresh, strip_tags
+from selectolax.lexbor import LexborHTMLParser as HTMLParser
+
+from .common import EMAIL_RE, finalize, fetch, fetch_json, is_fresh, strip_tags
 
 
 def total_from(html):
@@ -35,10 +36,7 @@ class Source:
         if self._areas is None:
             out = []
             try:
-                req = urllib.request.Request("https://api.hh.ru/areas",
-                                             headers={"User-Agent": UA})
-                with urllib.request.urlopen(req, timeout=20) as r:
-                    countries = json.loads(r.read().decode("utf-8", "ignore"))
+                countries = fetch_json("https://api.hh.ru/areas")
                 for c in countries:
                     if c.get("id") == "113":
                         out.extend(a["id"] for a in c.get("areas", []))
@@ -53,10 +51,7 @@ class Source:
         """Профессии hh — второй разрез, когда даже регион упирается в 2000."""
         if self._roles is None:
             try:
-                req = urllib.request.Request("https://api.hh.ru/professional_roles",
-                                             headers={"User-Agent": UA})
-                with urllib.request.urlopen(req, timeout=20) as r:
-                    data = json.loads(r.read().decode("utf-8", "ignore"))
+                data = fetch_json("https://api.hh.ru/professional_roles")
                 roles = [str(role["id"]) for c in data.get("categories", [])
                          for role in c.get("roles", [])]
             except Exception:
@@ -179,8 +174,9 @@ class Source:
             dm = re.search(r'data-qa="vacancy-description"[^>]*>(.*?)</div>\s*</div>', detail, re.S)
             desc = strip_tags(dm.group(1)) if dm else ""
             it["description"] = desc[:4000]
-            skills = re.findall(r'data-qa="skills-element"[^>]*>(.*?)</li>', detail, re.S)
-            it["skills"] = list(dict.fromkeys(strip_tags(s) for s in skills if strip_tags(s)))[:20]
+            tree = HTMLParser(detail)
+            skills = [node.text(strip=True) for node in tree.css('[data-qa="skills-element"]')]
+            it["skills"] = list(dict.fromkeys(s for s in skills if s))[:20]
             dm_date = re.search(r'"datePosted"\s*:\s*"([^"]+)"', detail)
             if dm_date:
                 it["published_at"] = dm_date.group(1)[:19]

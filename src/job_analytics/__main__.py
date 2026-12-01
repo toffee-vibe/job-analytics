@@ -1,21 +1,36 @@
-"""Запуск приложения: python -m job_analytics"""
+"""Запуск: uvicorn отдаёт и REST, и NiceGUI-интерфейс."""
 from __future__ import annotations
 
 import os
 
-from .container import build
-from .presentation.web.server import serve
+import uvicorn
+from dishka import make_async_container, make_container
+from dishka.integrations.fastapi import setup_dishka
+from nicegui import ui
+
+from .infrastructure.di import ApplicationProvider, SettingsProvider, StorageProvider
+from .infrastructure.logging_setup import setup_logging
+from .presentation.api.app import create_app
+from .presentation.ui.app import register_ui
 
 
 def main() -> None:
-    container = build(os.environ.get("JOB_DB", "data/app.db"))
-    serve(
-        commands=container.commands,
-        queries=container.queries,
-        sources=container.sources,
-        static_dir=str(container.static_dir),
-        port=int(os.environ.get("PORT", "8099")),
-    )
+    log = setup_logging(os.environ.get("LOG_LEVEL", "INFO"))
+    database = os.environ.get("JOB_DB", "data/app.db")
+    providers = (SettingsProvider(database), StorageProvider(), ApplicationProvider())
+    # FastAPI работает в async-режиме, NiceGUI — синхронными вызовами;
+    # поэтому контейнеров два, провайдеры одни и те же.
+    api_container = make_async_container(*providers)
+    ui_container = make_container(*providers)
+    app = create_app()
+    setup_dishka(api_container, app)
+    register_ui(app, ui_container)
+    ui.run_with(app, storage_secret="job-analytics")
+
+    host = os.environ.get("HOST", "127.0.0.1")
+    port = int(os.environ.get("PORT", "8099"))
+    log.info("server_start", host=host, port=port)
+    uvicorn.run(app, host=host, port=port, log_level="warning")
 
 
 if __name__ == "__main__":
