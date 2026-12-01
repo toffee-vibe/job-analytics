@@ -15,17 +15,20 @@ class Currency(str, Enum):
     EUR = "EUR"
     RSD = "RSD"
     TRY = "TRY"
+    OTHER = "OTHER"  # UZS, KZT и прочее: в рублёвую статистику не идут
 
     @classmethod
     def parse(cls, value: str | None) -> "Currency":
-        try:
-            return cls((value or "RUB").upper())
-        except ValueError:
+        if not value:
             return cls.RUB
+        try:
+            return cls(str(value).upper())
+        except ValueError:
+            return cls.OTHER
 
     @property
     def symbol(self) -> str:
-        return {"RUB": "₽", "USD": "$", "EUR": "€", "RSD": "RSD", "TRY": "₺"}[self.value]
+        return {"RUB": "₽", "USD": "$", "EUR": "€", "RSD": "RSD", "TRY": "₺"}.get(self.value, "")
 
 
 class Period(str, Enum):

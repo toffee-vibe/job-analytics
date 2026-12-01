@@ -31,4 +31,7 @@ class MoneyTest(unittest.TestCase):
 
     def test_currency_parse_fallback(self):
         self.assertIs(Currency.parse("rub"), Currency.RUB)
-        self.assertIs(Currency.parse("что-то"), Currency.RUB)
+        self.assertIs(Currency.parse(""), Currency.RUB)
+        # сум, тенге и прочее не должны притворяться рублями
+        self.assertIs(Currency.parse("UZS"), Currency.OTHER)
+        self.assertIs(Currency.parse("что-то"), Currency.OTHER)
