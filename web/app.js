@@ -182,15 +182,18 @@ async function renderAnalysis() {
       stat("p90", money(s.p90) + " <small>₽</small>") +
     "</div></div>" +
     '<div class="panel"><h3>Навыки</h3>' +
-    '<p class="sub">клик по навыку — ссылки с этим навыком; × справа — исключить из анализа</p>' +
+    '<p class="sub">клик по строке — ссылки с навыком; + оставить только с ним, − исключить</p>' +
     skillFilterBar(f, state.currentId) +
     (data.tags.length
       ? '<div class="tags">' + data.tags.map((t) =>
         '<div class="tagrow click" data-skill-links="' + esc(t.name) + '">' +
+        '<span class="acts">' +
+        '<button data-skill-inc="' + esc(t.name) + '" title="только с этим навыком">+</button>' +
+        '<button data-skill-exc="' + esc(t.name) + '" title="исключить из анализа">−</button>' +
+        "</span>" +
         '<span class="n">' + esc(t.name) + "</span>" +
         '<span class="bar"><i style="width:' + Math.max(2, (t.count / tagMax) * 100) + '%"></i></span>' +
         '<span class="s">' + t.count + "</span>" +
-        '<button class="x" data-skill-exc="' + esc(t.name) + '" title="исключить навык из анализа">×</button>' +
         "</div>").join("") + "</div>"
       : '<p class="empty">Навыков нет — сбор ещё не закончен или площадка их не отдала.</p>') +
     "</div>";
@@ -209,6 +212,11 @@ async function renderAnalysis() {
     renderAnalysis();
   });
   bindSkillBar(pane, f, renderAnalysis);
+  $$("[data-skill-inc]", pane).forEach((b) => b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    addSkill(f, b.dataset.skillInc, true);
+    renderAnalysis();
+  }));
   $$("[data-skill-exc]", pane).forEach((b) => b.addEventListener("click", (e) => {
     e.stopPropagation();
     addSkill(f, b.dataset.skillExc, false);
