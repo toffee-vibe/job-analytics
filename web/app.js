@@ -182,19 +182,23 @@ async function renderAnalysis() {
       stat("p90", money(s.p90) + " <small>₽</small>") +
     "</div></div>" +
     '<div class="panel"><h3>Навыки</h3>' +
-    '<p class="sub">клик по строке — ссылки с навыком; + оставить только с ним, − исключить</p>' +
+    '<p class="sub">клик — ссылки с навыком (ctrl-клик — в новой вкладке); + оставить только с ним, − исключить</p>' +
     skillFilterBar(f, state.currentId) +
     (data.tags.length
-      ? '<div class="tags">' + data.tags.map((t) =>
-        '<div class="tagrow click" data-skill-links="' + esc(t.name) + '">' +
-        '<span class="acts">' +
-        '<button data-skill-inc="' + esc(t.name) + '" title="только с этим навыком">+</button>' +
-        '<button data-skill-exc="' + esc(t.name) + '" title="исключить из анализа">−</button>' +
-        "</span>" +
-        '<span class="n">' + esc(t.name) + "</span>" +
-        '<span class="bar"><i style="width:' + Math.max(2, (t.count / tagMax) * 100) + '%"></i></span>' +
-        '<span class="s">' + t.count + "</span>" +
-        "</div>").join("") + "</div>"
+      ? '<div class="tags">' + data.tags.map((t) => {
+        const link = "#links/" + state.currentId + "?skill=" + encodeURIComponent(t.name);
+        return '<div class="tagrow">' +
+          '<span class="acts">' +
+          '<button data-skill-inc="' + esc(t.name) + '" title="только с этим навыком">+</button>' +
+          '<button data-skill-exc="' + esc(t.name) + '" title="исключить из анализа">−</button>' +
+          "</span>" +
+          '<a class="skilllink" href="' + link + '">' +
+          '<span class="n">' + esc(t.name) + "</span>" +
+          '<span class="bar"><i style="width:' + Math.max(2, (t.count / tagMax) * 100) + '%"></i></span>' +
+          "</a>" +
+          '<span class="s">' + t.count + "</span>" +
+          "</div>";
+      }).join("") + "</div>"
       : '<p class="empty">Навыков нет — сбор ещё не закончен или площадка их не отдала.</p>') +
     "</div>";
 
@@ -222,10 +226,7 @@ async function renderAnalysis() {
     addSkill(f, b.dataset.skillExc, false);
     renderAnalysis();
   }));
-  $$("[data-skill-links]", pane).forEach((row) => row.addEventListener("click", () => {
-    addSkill(f, row.dataset.skillLinks, true);
-    goto("links", state.currentId);
-  }));
+
 }
 
 function addSkill(f, skill, include) {

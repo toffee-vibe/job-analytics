@@ -135,10 +135,13 @@ button.primary:disabled { opacity: .5; cursor: default; }
 .tags { display: flex; flex-direction: column; gap: 7px; }
 .tagrow { display: grid; grid-template-columns: 44px 165px 1fr 40px; gap: 8px; align-items: center; font-size: 12.5px; }
 .tagrow .n { text-align: left; color: #c3ccda; }
-.tagrow.click { cursor: pointer; border-radius: 8px; padding: 2px 4px; margin: -2px -4px; }
-.tagrow.click:hover { background: #1b212b; }
+.skilllink { display: contents; text-decoration: none; color: inherit; }
+.skilllink:hover .n { color: var(--accent); }
+.skilllink:hover .bar > i { filter: brightness(1.12); }
+.tagrow { border-radius: 8px; padding: 2px 4px; margin: -2px -4px; }
+.tagrow:hover { background: #1b212b; }
 .tagrow .acts { display: flex; gap: 4px; opacity: .35; }
-.tagrow.click:hover .acts { opacity: 1; }
+.tagrow:hover .acts { opacity: 1; }
 .tagrow .acts button {
   background: none; border: 1px solid var(--line); color: #8b95a7; border-radius: 6px;
   width: 19px; height: 19px; font-size: 12px; line-height: 1; cursor: pointer; padding: 0;
