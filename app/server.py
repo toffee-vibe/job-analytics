@@ -61,6 +61,8 @@ class Handler(BaseHTTPRequestHandler):
                 out[k] = qs[k][-1] in ("1", "true", "on")
         out["skills"] = qs.get("skill", [])
         out["no_skills"] = qs.get("no_skill", [])
+        out["companies"] = qs.get("company", [])
+        out["no_companies"] = qs.get("no_company", [])
         return out
 
     # ---------- routes ----------

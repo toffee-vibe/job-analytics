@@ -42,6 +42,8 @@ function parseHash() {
     f.salary_to = p.get("salary_to") || f.salary_to;
     f.skills = p.getAll("skill");
     f.no_skills = p.getAll("no_skill");
+    f.companies = p.getAll("company");
+    f.no_companies = p.getAll("no_company");
   }
 }
 function goto(tab, id) {
@@ -123,6 +125,8 @@ function filterParams(f) {
   if (f.only_with_email) qs.set("only_with_email", "1");
   for (const s of f.skills || []) qs.append("skill", s);
   for (const s of f.no_skills || []) qs.append("no_skill", s);
+  for (const c of f.companies || []) qs.append("company", c);
+  for (const c of f.no_companies || []) qs.append("no_company", c);
   return qs;
 }
 
@@ -137,6 +141,52 @@ function skillFilterBar(f, id) {
     '<button class="btn-ghost" data-skill-add="1">+</button>' +
     '<button class="btn-ghost" data-skill-add="-1">−</button>' +
     "</div>";
+}
+
+function companyFilterBar(f, id) {
+  const inc = (f.companies || []).map((c) =>
+    '<button class="sf on" data-company-del="' + esc(c) + '">' + esc(c) + " ×</button>").join("");
+  const exc = (f.no_companies || []).map((c) =>
+    '<button class="sf off" data-company-del="' + esc(c) + '">без ' + esc(c) + " ×</button>").join("");
+  return '<div class="chipbar" data-for="' + id + '">' +
+    '<span class="lbl">компании:</span>' + (inc + exc || '<span class="muted">любые</span>') +
+    '<input type="text" class="company-in" placeholder="например: Сбер">' +
+    '<button class="btn-ghost" data-company-add="1">+</button>' +
+    '<button class="btn-ghost" data-company-add="-1">−</button>' +
+    "</div>";
+}
+
+function addCompany(f, name, include) {
+  f.companies = f.companies || [];
+  f.no_companies = f.no_companies || [];
+  if (include) {
+    f.no_companies = f.no_companies.filter((c) => c !== name);
+    if (!f.companies.includes(name)) f.companies.push(name);
+  } else {
+    f.companies = f.companies.filter((c) => c !== name);
+    if (!f.no_companies.includes(name)) f.no_companies.push(name);
+  }
+}
+
+function bindCompanyBar(pane, f, rerender) {
+  const bar = $(".chipbar", pane);
+  if (!bar) return;
+  $$("[data-company-del]", bar).forEach((b) => b.addEventListener("click", () => {
+    const c = b.dataset.companyDel;
+    f.companies = (f.companies || []).filter((x) => x !== c);
+    f.no_companies = (f.no_companies || []).filter((x) => x !== c);
+    rerender();
+  }));
+  const input = $(".company-in", bar);
+  const commit = (sign) => () => {
+    const c = input.value.trim();
+    if (!c) return;
+    addCompany(f, c, sign > 0);
+    rerender();
+  };
+  $('[data-company-add="1"]', bar)?.addEventListener("click", commit(1));
+  $('[data-company-add="-1"]', bar)?.addEventListener("click", commit(-1));
+  input?.addEventListener("keydown", (e) => { if (e.key === "Enter") commit(1)(); });
 }
 
 function stat(k, v) {
@@ -200,6 +250,26 @@ async function renderAnalysis() {
           "</div>";
       }).join("") + "</div>"
       : '<p class="empty">Навыков нет — сбор ещё не закончен или площадка их не отдала.</p>') +
+    "</div>" +
+    '<div class="panel"><h3>Компании</h3>' +
+    '<p class="sub">клик — ссылки компании (ctrl-клик — в новой вкладке); + оставить только её, − исключить</p>' +
+    companyFilterBar(f, state.currentId) +
+    (data.companies.length
+      ? '<div class="tags">' + data.companies.map((c) => {
+        const link = "#links/" + state.currentId + "?company=" + encodeURIComponent(c.name);
+        return '<div class="tagrow">' +
+          '<span class="acts">' +
+          '<button data-company-inc="' + esc(c.name) + '" title="только эта компания">+</button>' +
+          '<button data-company-exc="' + esc(c.name) + '" title="исключить компанию">−</button>' +
+          "</span>" +
+          '<a class="skilllink" href="' + link + '">' +
+          '<span class="n">' + esc(c.name) + "</span>" +
+          '<span class="bar"><i style="width:' + Math.max(2, (c.count / data.companies[0].count) * 100) + '%"></i></span>' +
+          "</a>" +
+          '<span class="s">' + c.count + "</span>" +
+          "</div>";
+      }).join("") + "</div>"
+      : '<p class="empty">Названий компаний нет.</p>') +
     "</div>";
 
   $$("[data-f]", pane).forEach((el) => {
@@ -216,6 +286,17 @@ async function renderAnalysis() {
     renderAnalysis();
   });
   bindSkillBar(pane, f, renderAnalysis);
+  bindCompanyBar(pane, f, renderAnalysis);
+  $$("[data-company-inc]", pane).forEach((b) => b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    addCompany(f, b.dataset.companyInc, true);
+    renderAnalysis();
+  }));
+  $$("[data-company-exc]", pane).forEach((b) => b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    addCompany(f, b.dataset.companyExc, false);
+    renderAnalysis();
+  }));
   $$("[data-skill-inc]", pane).forEach((b) => b.addEventListener("click", (e) => {
     e.stopPropagation();
     addSkill(f, b.dataset.skillInc, true);
@@ -280,6 +361,7 @@ async function renderLinks() {
     '<div class="panel"><h3>Ссылки для отклика</h3>' +
     '<p class="sub">' + rows.length + " вакансий в выборке</p>" +
     skillFilterBar(f, state.currentId) +
+    companyFilterBar(f, state.currentId) +
     '<div class="filters">' +
       '<input type="number" data-f="salary_from" placeholder="зарплата от" value="' + esc(f.salary_from || "") + '">' +
       '<input type="number" data-f="salary_to" placeholder="зарплата до" value="' + esc(f.salary_to || "") + '">' +
@@ -289,12 +371,13 @@ async function renderLinks() {
       '<button class="btn-ghost" id="reset-l">сбросить</button>' +
     "</div>" +
     (rows.length
-      ? '<table class="links"><thead><tr><th>Вакансия</th><th>Зарплата</th><th>Почта</th></tr></thead><tbody>' +
+      ? '<table class="links"><thead><tr><th>Вакансия</th><th>Опубликована</th><th>Зарплата</th><th>Почта</th></tr></thead><tbody>' +
         rows.map((v) => {
           const sal = salaryText(v);
           return "<tr><td><a href=\"" + esc(v.url) + "\" target=\"_blank\" rel=\"noopener\">" +
             esc(v.title) + "</a><div class=\"meta\">" + esc(v.company || "") +
             (v.region ? " · " + esc(v.region) : "") + " · " + esc(v.source) + "</div></td>" +
+            '<td class="num">' + (v.published_at ? esc(v.published_at.slice(0, 10)) : "—") + "</td>" +
             '<td class="num">' + (sal === "—" ? "—" : sal + " " + cur(v.currency)) + "</td>" +
             '<td class="mail' + (v.email ? "" : " none") + '">' + esc(v.email || "—") + "</td></tr>";
         }).join("") + "</tbody></table>"
@@ -313,6 +396,7 @@ async function renderLinks() {
     renderLinks();
   });
   bindSkillBar(pane, f, renderLinks);
+  bindCompanyBar(pane, f, renderLinks);
 }
 
 /* ---------- общий рендер ---------- */

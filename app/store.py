@@ -173,6 +173,13 @@ def _apply_filters(sql, args, f):
     if q:
         sql += " AND (title LIKE ? OR company LIKE ? OR skills LIKE ?)"
         args += ["%" + q + "%"] * 3
+    companies = [c for c in (f.get("companies") or []) if c.strip()]
+    if companies:
+        sql += " AND (" + " OR ".join(["company LIKE ?"] * len(companies)) + ")"
+        args += ["%" + c + "%" for c in companies]
+    for company in f.get("no_companies") or []:
+        sql += " AND (company IS NULL OR company NOT LIKE ?)"
+        args.append("%" + company + "%")
     for skill in f.get("skills") or []:
         sql += " AND skills LIKE ?"
         args.append('%"' + skill + '"%')
@@ -213,6 +220,11 @@ def analysis(cid, f):
             if len(t) < 2 or len(t) > 40:
                 continue
             tags[t] = tags.get(t, 0) + 1
+    companies = {}
+    for r in rows:
+        name = (r.get("company") or "").strip()
+        if name:
+            companies[name] = companies.get(name, 0) + 1
     dist = {}
     for r in rows:
         dist[r["source"]] = dist.get(r["source"], 0) + 1
@@ -231,6 +243,8 @@ def analysis(cid, f):
         },
         "tags": sorted(({"name": k, "count": v, "share": round(v / len(rows) * 100, 1)}
                         for k, v in tags.items()), key=lambda t: -t["count"])[:20],
+        "companies": sorted(({"name": k, "count": v} for k, v in companies.items()),
+                            key=lambda t: -t["count"])[:20],
         "sources": dist,
         "vacancies": rows,
     }

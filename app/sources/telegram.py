@@ -24,6 +24,7 @@ def search(query, salary_from=None, exclude_no_salary=False, region=None,
             if not posts:
                 break
             for post_id, body in posts:
+                post_date = re.search(r'<time[^>]*datetime="([^"]+)"', body)
                 m = re.search(r'class="[^"]*tgme_widget_message_text[^"]*"[^>]*>(.*?)</div>\s*<div class="tgme_widget_message_footer', body, re.S)
                 if not m:
                     continue
@@ -41,7 +42,8 @@ def search(query, salary_from=None, exclude_no_salary=False, region=None,
                     "salary_min": lo, "salary_max": hi, "currency": cur,
                     "region": None, "email": (EMAIL_RE.search(text).group(0)
                                                if EMAIL_RE.search(text) else None),
-                    "description": text[:4000], "skills": [], "published_at": None,
+                    "description": text[:4000], "skills": [],
+                    "published_at": post_date.group(1)[:19] if post_date else None,
                 })
             ids = [int(p[0].split("/")[1]) for p in posts if "/" in p[0]]
             if not ids:

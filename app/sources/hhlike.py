@@ -4,7 +4,7 @@ import time
 import urllib.parse
 import urllib.request
 
-from app.sources.common import EMAIL_RE, UA, finalize, fetch, strip_tags
+from app.sources.common import EMAIL_RE, UA, finalize, fetch, is_fresh, strip_tags
 
 
 def total_from(html):
@@ -160,13 +160,17 @@ class Source:
             it["description"] = desc[:4000]
             skills = re.findall(r'data-qa="skills-element"[^>]*>(.*?)</li>', detail, re.S)
             it["skills"] = list(dict.fromkeys(strip_tags(s) for s in skills if strip_tags(s)))[:20]
+            dm_date = re.search(r'"datePosted"\s*:\s*"([^"]+)"', detail)
+            if dm_date:
+                it["published_at"] = dm_date.group(1)[:19]
             em = EMAIL_RE.search(desc)
             if em:
                 it["email"] = em.group(0)
             if on_progress and i % 10 == 0:
                 on_progress(len(items), "детали %d/%d" % (i + 1, min(detail_limit, len(items))))
             time.sleep(0.25)
-        return items
+        # после догрузки страниц знаем дату публикации — выкидываем старьё
+        return [i for i in items if is_fresh(i.get("published_at"))]
 
 
 def salary_from_block(block):

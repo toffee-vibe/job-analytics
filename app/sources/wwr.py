@@ -24,12 +24,20 @@ def search(query, salary_from=None, exclude_no_salary=False, region=None,
         if words and not any(w in blob for w in words):
             continue
         company = title.split(":")[0].strip() if ":" in title else ""
+        pd = re.search(r"<pubDate>(.*?)</pubDate>", block, re.S)
+        published = None
+        if pd:
+            try:
+                from email.utils import parsedate_to_datetime
+                published = parsedate_to_datetime(pd.group(1).strip()).isoformat()
+            except Exception:
+                published = None
         items.append({
             "source": NAME, "url": htmllib.unescape(link_m.group(1)).strip(),
             "title": title.split(":", 1)[-1].strip(), "company": company,
             "salary_min": None, "salary_max": None, "currency": "USD",
             "region": "Remote", "email": None, "description": desc[:4000],
-            "skills": [], "published_at": None,
+            "skills": [], "published_at": published,
         })
     if on_progress:
         on_progress(len(items), "найдено %d" % len(items))

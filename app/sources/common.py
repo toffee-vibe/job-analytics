@@ -122,6 +122,30 @@ def email_in(text):
     return m.group(0) if m else None
 
 
+MAX_AGE_DAYS = 120
+
+
+def is_fresh(iso, days=MAX_AGE_DAYS):
+    """Вакансии старше N дней в анализ не пускаем: попадаются объявления 2021 года."""
+    if not iso:
+        return True
+    try:
+        from datetime import datetime, timezone
+        s = str(iso).replace("Z", "+00:00")
+        if len(s) == 10:
+            s += "T00:00:00+00:00"
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return (datetime.now(timezone.utc) - dt).days <= days
+    except Exception:
+        return True
+
+
+def item_old(it):
+    return not is_fresh(it.get("published_at"))
+
+
 def finalize(items, salary_from=None, exclude_no_salary=False, region_name=None):
     out = []
     seen = set()
@@ -134,6 +158,8 @@ def finalize(items, salary_from=None, exclude_no_salary=False, region_name=None)
         if exclude_no_salary and not (lo or hi):
             continue
         if salary_from and max(lo or 0, hi or 0) < int(salary_from):
+            continue
+        if item_old(it):
             continue
         if region_name:
             reg = (it.get("region") or "").lower()

@@ -30,7 +30,8 @@ def search(query, salary_from=None, exclude_no_salary=False, region=None,
                 "salary_max": None, "currency": "EUR",
                 "region": j.get("location") or ("Remote" if j.get("remote") else ""),
                 "email": None, "description": desc[:4000],
-                "skills": (j.get("tags") or [])[:20], "published_at": None,
+                "skills": (j.get("tags") or [])[:20],
+                "published_at": (j.get("created_at") or "")[:19] or None,
             })
         if on_progress:
             on_progress(len(items), "страница %d" % page)
