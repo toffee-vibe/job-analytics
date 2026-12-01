@@ -77,23 +77,27 @@ function renderRail(target) {
     : '<p class="empty">Сборов нет. Сначала собери.</p>';
 }
 
-function allowedCountries(value) {
-  if (!value) return null;
-  if (value === "CIS") return ["RU"];
-  if (value === "EU") return ["RS"];
-  if (value === "AM") return [];
-  return [value.split(":")[0]];
+function selectedRegions() {
+  return $$("#f-regions .rchip.on, #f-cities .rchip.on").map((b) => ({
+    country: b.dataset.country,
+    area: b.dataset.area || null,
+    name: b.dataset.name,
+  }));
 }
 
 function syncSourcesToRegion() {
-  const allowed = allowedCountries($("#f-region").value);
+  const countries = new Set(selectedRegions().map((r) => r.country));
   $$("#f-sources label").forEach((lab) => {
-    const ok = !allowed || allowed.includes(lab.dataset.country);
+    const ok = countries.has(lab.dataset.country);
     const input = lab.querySelector("input");
     input.disabled = !ok;
     if (!ok) input.checked = false;
+    else if (!input.checked) input.checked = true;
     lab.classList.toggle("off", !ok);
   });
+  const hint = $("#regions-hint");
+  const list = selectedRegions().map((r) => r.name);
+  hint.textContent = list.length ? list.join(", ") : "ничего не выбрано";
 }
 
 function leave(id) {
@@ -259,7 +263,31 @@ async function init() {
   $("#f-sources").innerHTML = state.sources.map((s) =>
     '<label data-country="' + s.country + '"><input type="checkbox" value="' + s.key + '" checked> ' +
     esc(s.name) + ' <span class="cc">' + (countryTitle[s.country] || s.country) + "</span></label>").join("");
-  $("#f-region").addEventListener("change", syncSourcesToRegion);
+  $("#f-regions").addEventListener("click", (e) => {
+    const chip = e.target.closest(".rchip");
+    if (!chip) return;
+    chip.classList.toggle("on");
+    syncSourcesToRegion();
+  });
+  $("#f-cities").addEventListener("click", (e) => {
+    const chip = e.target.closest(".rchip");
+    if (!chip) return;
+    chip.classList.toggle("on");
+    syncSourcesToRegion();
+  });
+  $("#regions-all").addEventListener("click", () => {
+    $$(".rchip").forEach((c) => c.classList.add("on"));
+    syncSourcesToRegion();
+  });
+  $("#regions-none").addEventListener("click", () => {
+    $$(".rchip").forEach((c) => c.classList.remove("on"));
+    syncSourcesToRegion();
+  });
+  $("#regions-cities-none").addEventListener("click", () => {
+    $$("#f-cities .rchip").forEach((c) => c.classList.remove("on"));
+    syncSourcesToRegion();
+  });
+  syncSourcesToRegion();
   await loadCollections();
   render();
 
@@ -284,15 +312,10 @@ async function init() {
     const err = $("#form-error");
     err.textContent = "";
     const query = $("#f-query").value.trim();
-    const title = $("#f-title").value.trim() || query;
+    if (!regions.length) { err.textContent = "Выбери, откуда собирать."; return; }
     const salary = $("#f-salary").value.trim();
     const sources = $$("#f-sources input:checked").map((i) => i.value);
-    const regionSel = $("#f-region");
-    const rv = regionSel.value;
-    const [rcode, rarea] = rv ? rv.split(":") : ["", ""];
-    const region = rv
-      ? { code: rcode, area: rarea || null, name: regionSel.options[regionSel.selectedIndex].text }
-      : null;
+    const regions = selectedRegions();
     if (!query) { err.textContent = "Нужен текстовый запрос."; return; }
     if (!sources.length) { err.textContent = "Выбери хотя бы одну площадку."; return; }
     const btn = $("#run");
@@ -302,12 +325,11 @@ async function init() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title, query, salary_from: salary || null, region,
+          query, salary_from: salary || null, regions,
           exclude_no_salary: $("#f-only-salary").checked, sources,
         }),
       });
       $("#f-query").value = "";
-      $("#f-title").value = "";
       await loadCollections();
       renderCollectionsList($("#collections"));
       goto("analysis", res.id);

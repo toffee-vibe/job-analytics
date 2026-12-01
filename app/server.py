@@ -112,19 +112,18 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(length) or b"{}")
         try:
             if u.path == "/api/collections":
-                title = (body.get("title") or "").strip() or body.get("query", "").strip()
                 query = (body.get("query") or "").strip()
                 if not query:
                     return self.send_json({"error": "нужен текстовый запрос"}, 400)
                 sources = body.get("sources") or ["hh"]
                 salary_from = body.get("salary_from")
                 salary_from = int(salary_from) if salary_from not in (None, "") else None
-                region = body.get("region")
-                if region and not (region.get("area") or region.get("name")):
-                    region = None
+                regions = [r for r in (body.get("regions") or []) if r.get("name")]
+                names = [r["name"] for r in regions]
+                title = query + (" · " + ", ".join(names[:3]) if names else "")
                 cid = store.create_collection(
                     title, query, salary_from, bool(body.get("exclude_no_salary")),
-                    sources, region)
+                    sources, regions or None)
                 threading.Thread(target=runner.run_collection, args=(cid,), daemon=True).start()
                 return self.send_json({"id": cid}, 201)
             return self.send_json({"error": "not found"}, 404)

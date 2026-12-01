@@ -1,6 +1,7 @@
 import gzip
 import html as htmllib
 import re
+import time
 import urllib.request
 import zlib
 
@@ -16,9 +17,19 @@ def fetch(url, timeout=25):
         # hh.ru отвечает 406, если в Accept есть application/json
         "Accept": "text/html,application/xhtml+xml",
     })
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        raw = r.read()
-        enc = (r.headers.get("Content-Encoding") or "").lower()
+    last = None
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                raw = r.read()
+                enc = (r.headers.get("Content-Encoding") or "").lower()
+            break
+        except Exception as e:  # таймауты и разрывы — повторяем один раз
+            last = e
+            if attempt == 0:
+                time.sleep(2)
+    else:
+        raise last
     if enc == "gzip":
         raw = gzip.decompress(raw)
     elif enc == "deflate":

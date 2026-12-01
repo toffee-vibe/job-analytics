@@ -13,10 +13,11 @@ SOURCES = {
     "rabota": ("app.sources.rabota", "RU"),
     "infostud": ("app.sources.serbia", "RS"),
     "isbul": ("app.sources.turkey", "TR"),
+    "remoteok": ("app.sources.remoteok", "AM"),
+    "remotive": ("app.sources.remotive", "AM"),
 }
 
-# зоны -> страны
-ZONES = {"CIS": ["RU"], "EU": ["RS"], "AM": []}
+ZONES = {"CIS": ["RU"], "EU": ["RS"], "AM": ["AM"]}
 
 
 def available_sources():
@@ -30,22 +31,16 @@ def available_sources():
     return out
 
 
-def allowed_countries(region):
-    if not region:
-        return None
-    code = region.get("code")
-    if code in ZONES:
-        return ZONES[code]
-    return [code]
-
-
 def run_collection(cid):
     col = store.get_collection(cid)
     if not col:
         return
     keys = json.loads(col["sources"])
-    region = json.loads(col["region"]) if col.get("region") else None
-    allowed = allowed_countries(region)
+    regions = json.loads(col["region"]) if col.get("region") else []
+    countries = {r.get("country") for r in regions if r.get("country")}
+    areas = [r["area"] for r in regions if r.get("area")]
+    ctx = {"countries": sorted(countries), "areas": areas,
+           "name": regions[0].get("name") if len(regions) == 1 else None}
     query = col["query"]
     salary_from = col["salary_from"]
     exclude = bool(col["exclude_no_salary"])
@@ -54,7 +49,7 @@ def run_collection(cid):
     try:
         for key in keys:
             mod_path, country = SOURCES[key]
-            if allowed is not None and country not in allowed:
+            if countries and country not in countries:
                 continue
             mod = importlib.import_module(mod_path)
             name = mod.NAME
@@ -65,7 +60,7 @@ def run_collection(cid):
 
             try:
                 items = mod.search(query, salary_from=salary_from,
-                                   exclude_no_salary=exclude, region=region,
+                                   exclude_no_salary=exclude, region=ctx,
                                    on_progress=progress)
             except Exception as e:
                 errors.append("%s: %s" % (name, e))

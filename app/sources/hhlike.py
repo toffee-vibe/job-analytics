@@ -29,24 +29,29 @@ class Source:
         return self._areas
 
     def search(self, query, salary_from=None, exclude_no_salary=False, region=None,
-               on_progress=None, max_pages=40, detail_limit=100, budget=600):
+               on_progress=None, max_pages=100, detail_limit=120, budget=800):
         items, seen, requests = [], set(), 0
-        if region and region.get("area"):
-            area_ids = [region["area"]]
+        areas = (region or {}).get("areas") or []
+        if areas:
+            area_ids = list(areas)
         elif self.sweep:
-            area_ids = [None] + self.areas()
+            # без общероссийского запроса: он всё равно упирается в те же 2000
+            # и дублирует Москву — регионы вместе дают больше
+            area_ids = self.areas()
         else:
             area_ids = [None]
 
         for area in area_ids:
             if requests >= budget:
                 break
-            pages = max_pages if area in (None, "1", "2") else 10
+            pages = max_pages
             got_here = 0
             for page in range(pages):
                 if requests >= budget:
                     break
-                params = {"text": query, "items_on_page": "50", "page": str(page)}
+                # hh отдаёт по 20 карточек на страницу; 100 страниц = 2000 вакансий
+                # на один запрос, дальше режем запрос по регионам
+                params = {"text": query, "items_on_page": "20", "page": str(page)}
                 if area:
                     params["area"] = area
                 if salary_from:

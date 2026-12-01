@@ -22,41 +22,34 @@
       <div class="card">
         <h2>Новый сбор</h2>
         <label class="field">
-          <span>Название</span>
-          <input id="f-title" placeholder="например: python, Москва, от 200к">
-        </label>
-        <label class="field">
           <span>Текстовый запрос</span>
           <input id="f-query" placeholder="python разработчик">
         </label>
         <p class="hint">Каждая площадка ищет по-своему: где-то по названию вакансии, где-то по тексту, где-то по навыкам. Так и должно быть.</p>
-        <label class="field">
-          <span>Откуда собирать</span>
-          <select id="f-region">
-            <optgroup label="Россия">
-              <option value="RU">Вся Россия</option>
-              <option value="RU:1">Москва</option>
-              <option value="RU:2">Санкт-Петербург</option>
-              <option value="RU:3">Екатеринбург</option>
-              <option value="RU:4">Новосибирск</option>
-              <option value="RU:88">Казань</option>
-              <option value="RU:66">Нижний Новгород</option>
-              <option value="RU:53">Краснодар</option>
-              <option value="RU:76">Ростов-на-Дону</option>
-            </optgroup>
-            <optgroup label="Сербия">
-              <option value="RS">Вся Сербия</option>
-            </optgroup>
-            <optgroup label="Турция">
-              <option value="TR">Вся Турция</option>
-            </optgroup>
-            <optgroup label="Зоны">
-              <option value="CIS">СНГ (все площадки России)</option>
-              <option value="EU">ЕС (все площадки Сербии)</option>
-              <option value="AM">Америка</option>
-            </optgroup>
-          </select>
-        </label>
+        <div class="field">
+          <span>Откуда собирать <em id="regions-hint">все</em></span>
+          <div class="chips" id="f-regions">
+            <button type="button" class="rchip on" data-key="RU" data-country="RU" data-name="Россия">Россия</button>
+            <button type="button" class="rchip on" data-key="RS" data-country="RS" data-name="Сербия">Сербия</button>
+            <button type="button" class="rchip on" data-key="TR" data-country="TR" data-name="Турция">Турция</button>
+            <button type="button" class="rchip on" data-key="AM" data-country="AM" data-name="Америка">Америка</button>
+          </div>
+          <div class="chips sub" id="f-cities">
+            <button type="button" class="rchip" data-key="RU:1" data-country="RU" data-area="1" data-name="Москва">Москва</button>
+            <button type="button" class="rchip" data-key="RU:2" data-country="RU" data-area="2" data-name="Санкт-Петербург">СПб</button>
+            <button type="button" class="rchip" data-key="RU:3" data-country="RU" data-area="3" data-name="Екатеринбург">Екатеринбург</button>
+            <button type="button" class="rchip" data-key="RU:4" data-country="RU" data-area="4" data-name="Новосибирск">Новосибирск</button>
+            <button type="button" class="rchip" data-key="RU:88" data-country="RU" data-area="88" data-name="Казань">Казань</button>
+            <button type="button" class="rchip" data-key="RU:66" data-country="RU" data-area="66" data-name="Нижний Новгород">Нижний Новгород</button>
+            <button type="button" class="rchip" data-key="RU:53" data-country="RU" data-area="53" data-name="Краснодар">Краснодар</button>
+            <button type="button" class="rchip" data-key="RU:76" data-country="RU" data-area="76" data-name="Ростов-на-Дону">Ростов-на-Дону</button>
+          </div>
+          <div class="chips-actions">
+            <button type="button" class="btn-ghost" id="regions-all">выбрать все</button>
+            <button type="button" class="btn-ghost" id="regions-none">снять все</button>
+            <button type="button" class="btn-ghost" id="regions-cities-none">снять города</button>
+          </div>
+        </div>
         <div class="row2">
           <label class="field">
             <span>Зарплата от, ₽</span>
