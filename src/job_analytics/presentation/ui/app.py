@@ -119,12 +119,22 @@ def _collect_panel(container, queries, commands) -> None:  # noqa: ANN001
     collection_list()
 
 
+def _split(value: str) -> tuple[str, ...]:  # noqa: ANN001
+    return tuple(part.strip() for part in (value or "").split(",") if part.strip())
+
+
 def _analysis_panel(queries, collections_options) -> None:  # noqa: ANN001
     collection = ui.select(collections_options(), label="Сбор").classes("w-96")
     with ui.row().classes("items-end gap-4"):
         salary_from = ui.number("Зарплата от", min=0).classes("w-40")
         salary_to = ui.number("Зарплата до", min=0).classes("w-40")
         only_salary = ui.switch("Только с зарплатой")
+    with ui.row().classes("items-end gap-4"):
+        skills_in = ui.input("Навыки: только с").classes("w-64")
+        skills_out = ui.input("Навыки: исключить").classes("w-64")
+    with ui.row().classes("items-end gap-4"):
+        companies_in = ui.input("Компании: только").classes("w-64")
+        companies_out = ui.input("Компании: исключить").classes("w-64")
 
     @ui.refreshable
     def result() -> None:
@@ -135,6 +145,10 @@ def _analysis_panel(queries, collections_options) -> None:  # noqa: ANN001
             salary_from=int(salary_from.value) if salary_from.value else None,
             salary_to=int(salary_to.value) if salary_to.value else None,
             only_with_salary=only_salary.value,
+            skills=_split(skills_in.value),
+            excluded_skills=_split(skills_out.value),
+            companies=_split(companies_in.value),
+            excluded_companies=_split(companies_out.value),
         )
         view = queries().dispatch(CollectionAnalysisQuery(collection.value, filters))
         if view is None:
@@ -168,21 +182,29 @@ def _analysis_panel(queries, collections_options) -> None:  # noqa: ANN001
                         ui.linear_progress(value=item["count"] / top, show_value=False).classes("flex-1")
                         ui.label(str(item["count"])).classes("w-12 text-right")
 
-    for widget in (collection, salary_from, salary_to, only_salary):
+    for widget in (collection, salary_from, salary_to, only_salary,
+                   skills_in, skills_out, companies_in, companies_out):
         widget.on_value_change(lambda _: result.refresh())
     result()
 
 
 def _links_panel(queries, collections_options) -> None:  # noqa: ANN001
     collection = ui.select(collections_options(), label="Сбор").classes("w-96")
-    only_salary = ui.switch("Только с зарплатой")
+    with ui.row().classes("items-end gap-4"):
+        only_salary = ui.switch("Только с зарплатой")
+        skills_in = ui.input("Навыки").classes("w-56")
+        companies_in = ui.input("Компании").classes("w-56")
 
     @ui.refreshable
     def table_view() -> None:
         if not collection.value:
             ui.label("Выбери сбор.").classes("opacity-60")
             return
-        filters = AnalysisFilters(only_with_salary=only_salary.value)
+        filters = AnalysisFilters(
+            only_with_salary=only_salary.value,
+            skills=_split(skills_in.value),
+            companies=_split(companies_in.value),
+        )
         rows = queries().dispatch(CollectionLinksQuery(collection.value, filters)) or []
         ui.label(f"{len(rows)} вакансий").classes("text-xs opacity-60")
         ui.table(
@@ -195,6 +217,6 @@ def _links_panel(queries, collections_options) -> None:  # noqa: ANN001
             pagination=25,
         ).classes("w-full").props("dense")
 
-    collection.on_value_change(lambda _: table_view.refresh())
-    only_salary.on_value_change(lambda _: table_view.refresh())
+    for widget in (collection, only_salary, skills_in, companies_in):
+        widget.on_value_change(lambda _: table_view.refresh())
     table_view()
