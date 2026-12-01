@@ -1,6 +1,6 @@
 import json
 
-from app.sources.common import EMAIL_RE, finalize, fetch, strip_tags
+from app.sources.common import fetch_json, finalize, strip_tags
 
 NAME = "remoteok.com"
 URL = "https://remoteok.com/api"
@@ -8,7 +8,7 @@ URL = "https://remoteok.com/api"
 
 def search(query, salary_from=None, exclude_no_salary=False, region=None,
            on_progress=None, max_pages=1, detail_limit=0):
-    data = json.loads(fetch(URL))
+    data = fetch_json(URL)
     words = [w.lower() for w in query.split() if len(w) > 2]
     items = []
     for job in data:

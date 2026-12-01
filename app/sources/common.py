@@ -1,5 +1,6 @@
 import gzip
 import html as htmllib
+import json
 import re
 import time
 import urllib.request
@@ -35,6 +36,17 @@ def fetch(url, timeout=25):
     elif enc == "deflate":
         raw = zlib.decompress(raw)
     return raw.decode("utf-8", "ignore")
+
+
+def fetch_json(url, timeout=25):
+    """Для API: many сайтов отвечают 406, если в Accept только html."""
+    req = urllib.request.Request(url, headers={
+        "User-Agent": UA,
+        "Accept": "application/json",
+        "Accept-Language": "en;q=0.9,ru;q=0.8",
+    })
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8", "ignore"))
 
 
 def strip_tags(s):

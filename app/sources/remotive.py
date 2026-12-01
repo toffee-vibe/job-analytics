@@ -1,7 +1,7 @@
 import json
 import urllib.parse
 
-from app.sources.common import finalize, fetch, strip_tags
+from app.sources.common import fetch_json, finalize, strip_tags
 
 NAME = "remotive.com"
 BASE = "https://remotive.com/api/remote-jobs"
@@ -27,7 +27,7 @@ def parse_salary(text):
 def search(query, salary_from=None, exclude_no_salary=False, region=None,
            on_progress=None, max_pages=1, detail_limit=0):
     url = BASE + "?" + urllib.parse.urlencode({"search": query, "limit": 100})
-    data = json.loads(fetch(url))
+    data = fetch_json(url)
     items = []
     for job in data.get("jobs", []):
         lo, hi = parse_salary(job.get("salary") or "")

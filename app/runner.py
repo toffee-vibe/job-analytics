@@ -15,6 +15,9 @@ SOURCES = {
     "isbul": ("app.sources.turkey", "TR"),
     "remoteok": ("app.sources.remoteok", "AM"),
     "remotive": ("app.sources.remotive", "AM"),
+    "himalayas": ("app.sources.himalayas", "AM"),
+    "nomads": ("app.sources.nomads", "AM"),
+    "wwr": ("app.sources.wwr", "AM"),
 }
 
 ZONES = {"CIS": ["RU"], "EU": ["RS"], "AM": ["AM"]}
