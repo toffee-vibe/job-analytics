@@ -9,6 +9,7 @@ from typing import Iterable
 from ..shared.money import Currency, Money, Period
 
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+MAX_SKILL_LENGTH = 60
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,12 +18,16 @@ class Skill:
 
     def __post_init__(self) -> None:
         cleaned = " ".join(self.name.split())
-        if len(cleaned) < 2 or len(cleaned) > 40:
-            raise ValueError("навык слишком короткий или длинный")
+        if not cleaned or len(cleaned) > MAX_SKILL_LENGTH:
+            raise ValueError("навык пустой или слишком длинный")
         object.__setattr__(self, "name", cleaned)
 
     def matches(self, pattern: str) -> bool:
-        return pattern.lower() in self.name.lower()
+        """Целиком, а не подстрокой: Java не должна ловить JavaScript."""
+        pattern = pattern.strip()
+        if not pattern:
+            return False
+        return re.search(rf"(?<!\w){re.escape(pattern)}(?!\w)", self.name, re.IGNORECASE) is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,8 +38,10 @@ class Skills:
     def parse(cls, raw: Iterable[str] | None) -> "Skills":
         result: list[Skill] = []
         for value in raw or ():
+            if not isinstance(value, str) or not value.strip():
+                continue
             try:
-                result.append(Skill(str(value)))
+                result.append(Skill(value))
             except ValueError:
                 continue
         seen: set[str] = set()
@@ -68,7 +75,9 @@ class Company:
         return cls(" ".join((raw or "").split()))
 
     def matches(self, pattern: str) -> bool:
-        return pattern.lower() in self.name.lower()
+        """Компании ищем подстрокой: «Сбер» должен найти «Тех-сбер»."""
+        pattern = pattern.strip().lower()
+        return bool(pattern) and pattern in self.name.lower()
 
     def __bool__(self) -> bool:
         return bool(self.name)
@@ -111,33 +120,52 @@ class Vacancy:
     def has_company(self, pattern: str) -> bool:
         return self.company.matches(pattern)
 
+    @staticmethod
+    def _money(raw: dict) -> Money:
+        def number(value) -> int | None:
+            if value is None or isinstance(value, bool):
+                return None
+            try:
+                result = int(value)
+            except (TypeError, ValueError):
+                return None
+            return result if result >= 0 else None
+
+        return Money(
+            min=number(raw.get("salary_min")),
+            max=number(raw.get("salary_max")),
+            currency=Currency.parse(raw.get("currency")),
+            period=Period.parse(raw.get("period")),
+        )
+
+    @staticmethod
+    def _date(raw) -> datetime | None:
+        if not raw:
+            return None
+        text = str(raw).strip().replace("Z", "+00:00")
+        if len(text) == 10:  # только дата
+            text += "T00:00:00+00:00"
+        try:
+            value = datetime.fromisoformat(text)
+        except ValueError:
+            return None
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
     @classmethod
     def from_raw(cls, raw: dict) -> "Vacancy | None":
         """Переходник от парсеров к домену: мусор отбрасывается здесь."""
         try:
-            published = raw.get("published_at")
-            when = None
-            if published:
-                try:
-                    when = datetime.fromisoformat(str(published)[:19])
-                except ValueError:
-                    when = None
             return cls(
                 source=raw["source"],
                 url=raw["url"],
                 title=raw.get("title") or "",
                 company=Company.parse(raw.get("company")),
-                salary=Money(
-                    min=raw.get("salary_min"),
-                    max=raw.get("salary_max"),
-                    currency=Currency.parse(raw.get("currency")),
-                    period=Period(str(raw.get("period") or "month")),
-                ),
+                salary=cls._money(raw),
                 region=(raw.get("region") or None),
                 email=(raw.get("email") or None),
                 description=(raw.get("description") or "")[:4000],
                 skills=Skills.parse(raw.get("skills")),
-                published_at=when,
+                published_at=cls._date(raw.get("published_at")),
             )
         except (ValueError, KeyError, TypeError):
             return None

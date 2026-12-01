@@ -9,7 +9,37 @@ const salaryText = (v) => {
   if (v.salary_max) return "до " + money(v.salary_max);
   return "—";
 };
-const cur = (c) => ({ RUB: "₽", USD: "$", EUR: "€" }[c] || "");
+const cur = (c) => ({ RUB: "₽", USD: "$", EUR: "€", RSD: "RSD", TRY: "₺" }[c] || "");
+const safeUrl = (raw) => {
+  try {
+    const u = new URL(String(raw));
+    return /^https?:$/.test(u.protocol) ? u.href : "#";
+  } catch (e) {
+    return "#";
+  }
+};
+
+function snapshotFocus(root) {
+  const el = document.activeElement;
+  if (!el || !root.contains(el) || !el.dataset || !el.dataset.f) return null;
+  return { f: el.dataset.f, value: el.value, start: el.selectionStart, end: el.selectionEnd };
+}
+
+function restoreFocus(root, snap) {
+  if (!snap) return;
+  const el = root.querySelector('[data-f="' + snap.f + '"]');
+  if (!el) return;
+  if (el.type !== "checkbox") el.value = snap.value;
+  el.focus();
+  try { el.setSelectionRange(snap.start, snap.end); } catch (e) {}
+}
+
+function syncHash() {
+  const base = "#" + state.tab + (state.currentId ? "/" + state.currentId : "");
+  const f = state.currentId ? state.filters[state.currentId] || {} : {};
+  const qs = filterParams(f).toString();
+  history.replaceState(null, "", base + (qs ? "?" + qs : ""));
+}
 
 const state = {
   tab: "collection",
@@ -36,14 +66,18 @@ function parseHash() {
   state.currentId = id ? Number(id) : null;
   if (query && state.currentId) {
     const p = new URLSearchParams(query);
-    const f = (state.filters[state.currentId] = state.filters[state.currentId] || {});
-    f.q = p.get("q") || f.q;
-    f.salary_from = p.get("salary_from") || f.salary_from;
-    f.salary_to = p.get("salary_to") || f.salary_to;
-    f.skills = p.getAll("skill");
-    f.no_skills = p.getAll("no_skill");
-    f.companies = p.getAll("company");
-    f.no_companies = p.getAll("no_company");
+    const list = (name) => p.getAll(name).map((s) => s.trim()).filter(Boolean);
+    state.filters[state.currentId] = {
+      q: (p.get("q") || "").trim(),
+      salary_from: p.get("salary_from") || "",
+      salary_to: p.get("salary_to") || "",
+      only_with_salary: p.get("only_with_salary") === "1",
+      only_with_email: p.get("only_with_email") === "1",
+      skills: list("skill"),
+      no_skills: list("no_skill"),
+      companies: list("company"),
+      no_companies: list("no_company"),
+    };
   }
 }
 function goto(tab, id) {
@@ -200,6 +234,7 @@ async function renderAnalysis() {
     pane.innerHTML = '<p class="empty">Выбери сбор слева.</p>';
     return;
   }
+  const snap = snapshotFocus(pane);
   const f = state.filters[state.currentId] || (state.filters[state.currentId] = {});
   const qs = filterParams(f);
   const data = await api("/api/collections/" + state.currentId + "?" + qs);
@@ -302,6 +337,8 @@ async function renderAnalysis() {
     addSkill(f, b.dataset.skillInc, true);
     renderAnalysis();
   }));
+  restoreFocus(pane, snap);
+  syncHash();
   $$("[data-skill-exc]", pane).forEach((b) => b.addEventListener("click", (e) => {
     e.stopPropagation();
     addSkill(f, b.dataset.skillExc, false);
@@ -353,6 +390,7 @@ async function renderLinks() {
     pane.innerHTML = '<p class="empty">Выбери сбор слева.</p>';
     return;
   }
+  const snap = snapshotFocus(pane);
   const f = state.filters[state.currentId] || (state.filters[state.currentId] = {});
   const qs = filterParams(f);
   const rows = await api("/api/collections/" + state.currentId + "/links?" + qs);
@@ -374,7 +412,7 @@ async function renderLinks() {
       ? '<table class="links"><thead><tr><th>Вакансия</th><th>Опубликована</th><th>Зарплата</th><th>Почта</th></tr></thead><tbody>' +
         rows.map((v) => {
           const sal = salaryText(v);
-          return "<tr><td><a href=\"" + esc(v.url) + "\" target=\"_blank\" rel=\"noopener\">" +
+          return "<tr><td><a href=\"" + esc(safeUrl(v.url)) + "\" target=\"_blank\" rel=\"noopener noreferrer\">" +
             esc(v.title) + "</a><div class=\"meta\">" + esc(v.company || "") +
             (v.region ? " · " + esc(v.region) : "") + " · " + esc(v.source) + "</div></td>" +
             '<td class="num">' + (v.published_at ? esc(v.published_at.slice(0, 10)) : "—") + "</td>" +
@@ -397,6 +435,8 @@ async function renderLinks() {
   });
   bindSkillBar(pane, f, renderLinks);
   bindCompanyBar(pane, f, renderLinks);
+  restoreFocus(pane, snap);
+  syncHash();
 }
 
 /* ---------- общий рендер ---------- */
@@ -430,7 +470,12 @@ async function loadCollections() {
 
 async function init() {
   parseHash();
-  state.sources = await api("/api/sources");
+  try {
+    state.sources = await api("/api/sources");
+  } catch (e) {
+    $("#form-error").textContent = "Сервер недоступен: " + e.message;
+    return;
+  }
   const countryTitle = { RU: "Россия", RS: "Сербия", TR: "Турция" };
   $("#f-sources").innerHTML = state.sources.map((s) =>
     '<label data-country="' + s.country + '"><input type="checkbox" value="' + s.key + '" checked> ' +
@@ -460,7 +505,11 @@ async function init() {
     syncSourcesToRegion();
   });
   syncSourcesToRegion();
-  await loadCollections();
+  try {
+    await loadCollections();
+  } catch (e) {
+    $("#collections").innerHTML = '<p class="error">Не удалось загрузить сборы: ' + esc(e.message) + "</p>";
+  }
   render();
 
   $$(".tab").forEach((b) => b.addEventListener("click", () => goto(b.dataset.tab, state.currentId)));
@@ -470,7 +519,11 @@ async function init() {
       e.stopPropagation();
       const id = Number(del.dataset.del);
       if (!confirm("Удалить сбор и все его вакансии?")) return;
-      await fetch("/api/collections/" + id, { method: "DELETE" });
+      const res = await fetch("/api/collections/" + id, { method: "DELETE" });
+      if (!res.ok) {
+        alert("Не удалось удалить сбор: " + res.status);
+        return;
+      }
       if (state.currentId === id) state.currentId = null;
       await loadCollections();
       render();

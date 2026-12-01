@@ -52,7 +52,7 @@ def build(database_path: str = "data/app.db") -> Container:
     commands = (
         Bus()
         .register(StartCollection, StartCollectionHandler(collections, ThreadRunner(), collect))
-        .register(DeleteCollection, DeleteCollectionHandler(collections, vacancies))
+        .register(DeleteCollection, DeleteCollectionHandler(collections))
     )
     queries = (
         Bus()

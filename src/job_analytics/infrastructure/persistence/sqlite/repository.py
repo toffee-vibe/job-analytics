@@ -10,7 +10,7 @@ from typing import Iterable
 
 from ....domain.vacancies.collection import Collection, CollectionStatus, Region
 from ....domain.vacancies.vacancy import Company, Skills, Vacancy
-from ....domain.shared.money import Currency, Money
+from ....domain.shared.money import Currency, Money, Period
 from .schema import migrate
 
 
@@ -33,6 +33,17 @@ class SqliteDatabase:
                 self._connection.execute("PRAGMA journal_mode=WAL")
                 migrate(self._connection)
             return self._connection
+
+
+def _compact(path: str) -> None:
+    """Возвращает место файлу базы, не блокируя запросы."""
+    try:
+        connection = sqlite3.connect(path, timeout=30)
+        connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        connection.execute("VACUUM")
+        connection.close()
+    except sqlite3.Error:
+        pass
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -117,14 +128,17 @@ class SqliteCollectionRepository:
                 "SELECT * FROM collections ORDER BY id DESC").fetchall()
         return [self._row_to_collection(r) for r in rows]
 
-    def delete(self, collection_id: int) -> None:
+    def delete(self, collection_id: int) -> bool:
         with self._db.lock:
             connection = self._db.connection()
+            removed = connection.execute(
+                "DELETE FROM collections WHERE id=?", (collection_id,)).rowcount
             connection.execute("DELETE FROM vacancies WHERE collection_id=?", (collection_id,))
-            connection.execute("DELETE FROM collections WHERE id=?", (collection_id,))
             connection.commit()
-            connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            connection.execute("VACUUM")
+        if removed:
+            # файл переписывается целиком и долго — только после коммита и вне лока
+            threading.Thread(target=_compact, args=(self._db.path,), daemon=True).start()
+        return bool(removed)
 
     def count_vacancies(self, collection_id: int) -> int:
         with self._db.lock:
@@ -140,7 +154,7 @@ class SqliteVacancyRepository:
         rows = [
             (
                 collection_id, v.source, v.url, v.title, v.company.name,
-                v.salary.min, v.salary.max, v.salary.currency.value,
+                v.salary.min, v.salary.max, v.salary.currency.value, v.salary.period.value,
                 v.email, v.description, json.dumps(v.skills.as_list(), ensure_ascii=False),
                 v.region, _iso(v.published_at),
             )
@@ -153,8 +167,8 @@ class SqliteVacancyRepository:
             before = connection.total_changes
             connection.executemany(
                 "INSERT OR IGNORE INTO vacancies (collection_id, source, url, title, company,"
-                " salary_min, salary_max, currency, email, description, skills, region,"
-                " published_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " salary_min, salary_max, currency, period, email, description, skills, region,"
+                " published_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 rows,
             )
             connection.commit()
@@ -171,7 +185,8 @@ class SqliteVacancyRepository:
                 source=row["source"], url=row["url"], title=row["title"],
                 company=Company(row["company"] or ""),
                 salary=Money(row["salary_min"], row["salary_max"],
-                             Currency.parse(row["currency"])),
+                             Currency.parse(row["currency"]),
+                             Period.parse(row["period"] if "period" in row.keys() else None)),
                 region=row["region"], email=row["email"],
                 description=row["description"] or "",
                 skills=Skills.parse(json.loads(row["skills"] or "[]")),

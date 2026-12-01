@@ -3,6 +3,16 @@ import urllib.parse
 from .common import fetch_json, finalize, strip_tags
 
 NAME = "arbeitnow.com"
+
+
+def _date(value):
+    """Arbeitnow отдаёт unix-время числом, но бывает и строка."""
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        from datetime import datetime, timezone
+        return datetime.fromtimestamp(int(value), timezone.utc).isoformat()
+    return str(value)[:19] or None
 BASE = "https://www.arbeitnow.com/api/job-board-api"
 
 
@@ -31,7 +41,7 @@ def search(query, salary_from=None, exclude_no_salary=False, region=None,
                 "region": j.get("location") or ("Remote" if j.get("remote") else ""),
                 "email": None, "description": desc[:4000],
                 "skills": (j.get("tags") or [])[:20],
-                "published_at": (j.get("created_at") or "")[:19] or None,
+                "published_at": _date(j.get("created_at")),
             })
         if on_progress:
             on_progress(len(items), "страница %d" % page)

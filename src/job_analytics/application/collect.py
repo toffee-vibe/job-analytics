@@ -5,6 +5,7 @@ import traceback
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
+from ..domain.vacancies.collection import InvalidTransition
 from ..domain.vacancies.vacancy import Vacancy
 from .ports import CollectionRepository, JobSource, SearchCriteria, VacancyRepository
 
@@ -30,8 +31,8 @@ class CollectVacancies:
             return
         try:
             collection.start()
-        except Exception:
-            return
+        except InvalidTransition:
+            return  # уже идёт или завершён
         self._collections.save(collection)
 
         errors: list[str] = []
@@ -40,6 +41,7 @@ class CollectVacancies:
             for key in collection.sources:
                 source = self._sources.get(key)
                 if source is None:
+                    errors.append(f"{key}: площадка не найдена")
                     continue
                 if collection.countries and source.country not in collection.countries:
                     continue
@@ -51,7 +53,10 @@ class CollectVacancies:
                     salary_from=collection.salary_from,
                     only_with_salary=collection.exclude_no_salary,
                     areas=tuple(collection.areas),
-                    region_name=(collection.regions[0].name if len(collection.regions) == 1 else None),
+                    # текстовый фильтр по региону — только для выбранного города
+                    region_name=(collection.regions[0].name
+                                 if len(collection.regions) == 1 and collection.regions[0].area
+                                 else None),
                 )
                 try:
                     raw = source.search(

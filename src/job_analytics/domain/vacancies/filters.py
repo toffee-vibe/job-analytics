@@ -1,9 +1,14 @@
 """Фильтры анализа — тоже доменные объекты: они решают, что попадает в расчёт."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
+from ..errors import DomainError
 from .vacancy import Vacancy
+
+
+def _clean(values: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(v.strip() for v in values if isinstance(v, str) and v.strip())
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,6 +22,13 @@ class AnalysisFilters:
     excluded_skills: tuple[str, ...] = ()
     companies: tuple[str, ...] = ()
     excluded_companies: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        for name in ("skills", "excluded_skills", "companies", "excluded_companies"):
+            object.__setattr__(self, name, _clean(getattr(self, name)))
+        if self.salary_from is not None and self.salary_to is not None \
+                and self.salary_from > self.salary_to:
+            raise DomainError("зарплата «от» больше, чем «до»")
 
     def matches(self, vacancy: Vacancy) -> bool:
         if self.only_with_salary and vacancy.salary.is_empty:

@@ -70,7 +70,6 @@ class AnalysisView:
     skills: list[dict]
     companies: list[dict]
     sources: dict
-    vacancies: list[VacancyView] = field(default_factory=list)
 
     @classmethod
     def of(cls, analysis: Analysis, collection: CollectionView) -> "AnalysisView":
@@ -87,5 +86,4 @@ class AnalysisView:
             skills=[{"name": c.name, "count": c.count} for c in analysis.skills],
             companies=[{"name": c.name, "count": c.count} for c in analysis.companies],
             sources={c.name: c.count for c in analysis.sources},
-            vacancies=[VacancyView.of(v) for v in analysis.vacancies],
         )

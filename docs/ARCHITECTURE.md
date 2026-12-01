@@ -3,7 +3,7 @@
 ## Слои и правило зависимостей
 
 ```
-presentation (статика) → infrastructure (HTTP, SQLite, парсеры)
+presentation (HTTP, статика) → infrastructure (SQLite, парсеры)
                                    ↓
                            application (сценарии)
                                    ↓
@@ -44,7 +44,8 @@ presentation (статика) → infrastructure (HTTP, SQLite, парсеры)
 - `persistence/sqlite` — схема, миграции и репозитории; весь SQL здесь.
 - `scrapers` — 16 адаптеров; каждый модуль отдаёт сырые словари, домен
   превращает их в `Vacancy`.
-- `web/server.py` — тонкий слой: разбор запроса, вызов шины, сериализация DTO.
+- `presentation/web/server.py` — тонкий слой доставки: валидация входа, вызов
+  шины, сериализация DTO, защита от чужих Origin/Host и обхода пути.
 
 ## Сценарий сбора
 

@@ -1,7 +1,7 @@
 """Аналитика по выборке: статистика и частоты считаются на доменных объектах."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Iterable, Sequence
 
 from ..shared.money import Currency, Money
@@ -10,6 +10,11 @@ from .vacancy import Vacancy
 # Ниже этой месячной суммы вакансии почти наверняка подработка или почасовка,
 # которая пролезла в разбор как «месячная». Такие значения портят минимум.
 MIN_MONTHLY = 15_000
+
+
+def _round(value: float) -> int:
+    """Обычное округление: round() в Python банковское и смещает медиану."""
+    return int(value + 0.5)
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,13 +39,13 @@ class SalarySummary:
             k = (len(values) - 1) * p
             lo = int(k)
             hi = min(lo + 1, len(values) - 1)
-            return round(values[lo] + (values[hi] - values[lo]) * (k - lo))
+            return _round(values[lo] + (values[hi] - values[lo]) * (k - lo))
 
         return cls(
             count=len(values),
-            minimum=int(values[0]),
-            maximum=int(values[-1]),
-            mean=round(sum(values) / len(values)),
+            minimum=_round(values[0]),
+            maximum=_round(values[-1]),
+            mean=_round(sum(values) / len(values)),
             median=quantile(0.5),
             p10=quantile(0.10),
             p25=quantile(0.25),
@@ -54,10 +59,6 @@ class Counter:
     name: str
     count: int
 
-    @property
-    def share(self) -> float:
-        return 0.0
-
 
 @dataclass(frozen=True, slots=True)
 class Analysis:
@@ -70,22 +71,25 @@ class Analysis:
     @classmethod
     def build(cls, vacancies: Iterable[Vacancy]) -> "Analysis":
         rows = tuple(vacancies)
-        rub = [
-            v.salary.midpoint
-            for v in rows
-            if v.salary.currency is Currency.RUB
-            and v.salary.midpoint is not None
-            and v.salary.midpoint >= MIN_MONTHLY
-        ]
+        monthly: list[float] = []
+        for vacancy in rows:
+            money: Money = vacancy.salary.monthly  # почасовка приводится к месяцу
+            if money.currency is not Currency.RUB:
+                continue
+            midpoint = money.midpoint
+            if midpoint is None or midpoint < MIN_MONTHLY:
+                continue
+            monthly.append(midpoint)
+
         skills: dict[str, int] = {}
         companies: dict[str, int] = {}
         sources: dict[str, int] = {}
-        for v in rows:
-            for skill in v.skills:
+        for vacancy in rows:
+            for skill in vacancy.skills:
                 skills[skill.name] = skills.get(skill.name, 0) + 1
-            if v.company:
-                companies[v.company.name] = companies.get(v.company.name, 0) + 1
-            sources[v.source] = sources.get(v.source, 0) + 1
+            if vacancy.company:
+                companies[vacancy.company.name] = companies.get(vacancy.company.name, 0) + 1
+            sources[vacancy.source] = sources.get(vacancy.source, 0) + 1
 
         def top(counter: dict[str, int], limit: int) -> tuple[Counter, ...]:
             ordered = sorted(counter.items(), key=lambda kv: (-kv[1], kv[0].lower()))
@@ -93,7 +97,7 @@ class Analysis:
 
         return cls(
             vacancies=rows,
-            salary=SalarySummary.from_values(rub),
+            salary=SalarySummary.from_values(monthly),
             skills=top(skills, 20),
             companies=top(companies, 20),
             sources=top(sources, 50),

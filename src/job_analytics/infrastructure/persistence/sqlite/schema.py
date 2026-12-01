@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS vacancies (
   salary_min INTEGER,
   salary_max INTEGER,
   currency TEXT,
+  period TEXT,
   email TEXT,
   description TEXT,
   skills TEXT,
@@ -39,7 +40,8 @@ CREATE INDEX IF NOT EXISTS idx_vac_collection ON vacancies (collection_id);
 """
 
 MIGRATIONS: tuple[tuple[str, str], ...] = (
-    ("region", "ALTER TABLE collections ADD COLUMN region TEXT"),
+    ("collections.region", "ALTER TABLE collections ADD COLUMN region TEXT"),
+    ("vacancies.period", "ALTER TABLE vacancies ADD COLUMN period TEXT"),
 )
 
 

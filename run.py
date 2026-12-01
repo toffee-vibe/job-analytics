@@ -1,5 +1,10 @@
-"""Совместимость: python run.py"""
-from job_analytics.__main__ import main
+"""Запуск без установки: python run.py"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
+
+from job_analytics.__main__ import main  # noqa: E402
 
 if __name__ == "__main__":
     main()

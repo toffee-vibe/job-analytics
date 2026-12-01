@@ -37,7 +37,7 @@ class Source:
                     elif c.get("areas"):
                         out.append(c["id"])
             except Exception:
-                out = []
+                return []  # не кэшируем неудачу: следующий сбор попробует снова
             self._areas = out
         return self._areas
 
@@ -49,10 +49,11 @@ class Source:
                                              headers={"User-Agent": UA})
                 with urllib.request.urlopen(req, timeout=20) as r:
                     data = json.loads(r.read().decode("utf-8", "ignore"))
-                self._roles = [str(role["id"]) for c in data.get("categories", [])
-                               for role in c.get("roles", [])]
+                roles = [str(role["id"]) for c in data.get("categories", [])
+                         for role in c.get("roles", [])]
             except Exception:
-                self._roles = []
+                return []
+            self._roles = roles
         return self._roles
 
     def _pages(self, base, seen, items, pages, limit):
@@ -113,7 +114,7 @@ class Source:
         if areas:
             area_ids = list(areas)
         elif self.sweep:
-            area_ids = self.areas()
+            area_ids = self.areas() or [None]  # без списка — хотя бы один общий запрос
         else:
             area_ids = [None]
 
@@ -154,6 +155,7 @@ class Source:
             try:
                 detail = fetch(it["url"])
             except Exception:
+                time.sleep(0.3)  # пауза важна и при ошибке, иначе ловим 403/429 пачкой
                 continue
             dm = re.search(r'data-qa="vacancy-description"[^>]*>(.*?)</div>\s*</div>', detail, re.S)
             desc = strip_tags(dm.group(1)) if dm else ""

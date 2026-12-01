@@ -33,9 +33,19 @@ class Currency(str, Enum):
 
 class Period(str, Enum):
     MONTH = "month"
+    YEAR = "year"
     HOUR = "hour"
     DAY = "day"
     UNKNOWN = "unknown"
+
+    @classmethod
+    def parse(cls, value: str | None) -> "Period":
+        if not value:
+            return cls.MONTH
+        try:
+            return cls(str(value).lower())
+        except ValueError:
+            return cls.UNKNOWN
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +58,12 @@ class Money:
     period: Period = Period.MONTH
 
     def __post_init__(self) -> None:
+        for field_name in ("min", "max"):
+            value = getattr(self, field_name)
+            if value is not None and not isinstance(value, int):
+                object.__setattr__(self, field_name, None)
+            elif value is not None and value < 0:
+                object.__setattr__(self, field_name, None)
         if self.min is not None and self.max is not None and self.min > self.max:
             lo, hi = self.max, self.min
             object.__setattr__(self, "min", lo)
@@ -59,17 +75,24 @@ class Money:
 
     @property
     def is_monthly(self) -> bool:
-        return self.period is Period.MONTH
+        return self.period in (Period.MONTH, Period.UNKNOWN)
 
     @property
     def monthly(self) -> "Money":
         """Приводит границы к месяцу. Почасовка и подёнка — приближение (×160 / ×21)."""
-        if self.period is Period.MONTH or self.is_empty:
+        if self.is_empty or self.period in (Period.MONTH, Period.UNKNOWN):
             return self
+        if self.period is Period.YEAR:
+            return Money(
+                min=round(self.min / 12) if self.min is not None else None,
+                max=round(self.max / 12) if self.max is not None else None,
+                currency=self.currency,
+                period=Period.MONTH,
+            )
         factor = 160 if self.period is Period.HOUR else 21
         return Money(
-            min=self.min * factor if self.min else None,
-            max=self.max * factor if self.max else None,
+            min=self.min * factor if self.min is not None else None,
+            max=self.max * factor if self.max is not None else None,
             currency=self.currency,
             period=Period.MONTH,
         )
@@ -85,7 +108,9 @@ class Money:
         return (self.min + self.max) / 2
 
     def fits(self, minimum: int | None, maximum: int | None) -> bool:
-        """Проходит ли вилка под ограничения анализа."""
+        """Пересечение вилки с границами: «от N» значит, что вилка дотягивается
+        до N, «до N» — что начинается не позже N. Вакансии без зарплаты
+        проходят только если границы не заданы."""
         if self.is_empty:
             return minimum is None and maximum is None
         if minimum is not None and (self.max or self.min or 0) < minimum:

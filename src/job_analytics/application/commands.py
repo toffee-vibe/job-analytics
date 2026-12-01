@@ -46,7 +46,6 @@ class DeleteCollection:
 @dataclass(slots=True)
 class DeleteCollectionHandler:
     collections: CollectionRepository
-    vacancies: object  # VacancyRepository; удаление в репозитории каскадное
 
-    def __call__(self, command: DeleteCollection) -> None:
-        self.collections.delete(command.collection_id)
+    def __call__(self, command: DeleteCollection) -> bool:
+        return self.collections.delete(command.collection_id)

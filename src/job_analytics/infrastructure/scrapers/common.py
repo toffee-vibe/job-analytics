@@ -60,16 +60,15 @@ def parse_salary(text):
         return None, None, None
     t = htmllib.unescape(text).replace("\xa0", " ").replace("\u2009", " ").replace("\u202f", " ")
     nums = [int(n.replace(" ", "")) for n in re.findall(r"\d[\d ]{2,}", t)]
-    nums = [n for n in nums if n >= 1000]
+    # 1900–2100 — это годы, а не зарплаты; слишком большие числа тоже мусор
+    nums = [n for n in nums if 1000 <= n <= 10_000_000 and not 1900 <= n <= 2100]
     if not nums:
         return None, None, None
     lo = hi = None
     has_from = bool(re.search(r"\bот\b", t, re.I))
     has_to = bool(re.search(r"\bдо\b", t, re.I))
-    if has_from and has_to and len(nums) >= 2:
-        lo, hi = nums[0], nums[1]
-    elif has_from:
-        lo = nums[0]
+    if len(nums) >= 2:
+        lo, hi = nums[0], nums[1]  # «150 000 – 250 000» без «от/до» — тоже вилка
     elif has_to:
         hi = nums[0]
     else:
@@ -157,7 +156,8 @@ def finalize(items, salary_from=None, exclude_no_salary=False, region_name=None)
         lo, hi = it.get("salary_min"), it.get("salary_max")
         if exclude_no_salary and not (lo or hi):
             continue
-        if salary_from and max(lo or 0, hi or 0) < int(salary_from):
+        # вакансии без зарплаты не выбрасываем: фильтр «от» — это про нижнюю границу
+        if salary_from and (lo or hi) and max(lo or 0, hi or 0) < int(salary_from):
             continue
         if item_old(it):
             continue

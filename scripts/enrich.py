@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 import time
@@ -17,16 +18,17 @@ from job_analytics.infrastructure.persistence.sqlite.repository import SqliteDat
 from job_analytics.infrastructure.scrapers.common import is_fresh, strip_tags
 from job_analytics.infrastructure.scrapers.hhlike import fetch
 
-LIMIT = int(sys.argv[1]) if len(sys.argv) > 1 else 2000
+DEFAULT_DB = "data/app.db"
 
 
 def main() -> None:
-    db = SqliteDatabase("data/app.db").connection()
+    limit = int(sys.argv[1]) if len(sys.argv) > 1 else 2000
+    db = SqliteDatabase(os.environ.get("JOB_DB", DEFAULT_DB)).connection()
     rows = db.execute(
         "SELECT id, url FROM vacancies"
         " WHERE (skills IS NULL OR skills='[]' OR published_at IS NULL)"
         " AND (url LIKE '%hh.ru/vacancy/%' OR url LIKE '%zarplata.ru/vacancy/%')"
-        " LIMIT ?", (LIMIT,)).fetchall()
+        " LIMIT ?", (limit,)).fetchall()
     done = dropped = 0
     for row in rows:
         try:
@@ -58,4 +60,5 @@ def main() -> None:
     print("готово: обработано", done, "удалено старых", dropped, flush=True)
 
 
-main()
+if __name__ == "__main__":
+    main()

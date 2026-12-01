@@ -69,10 +69,13 @@ class Collection:
         return self.query + (" · " + names if names else "")
 
     def start(self) -> None:
-        if self.status is not CollectionStatus.NEW:
-            raise InvalidTransition("сбор уже начат")
+        """Старт из очереди и повторный запуск после ошибки."""
+        if self.status not in (CollectionStatus.NEW, CollectionStatus.FAILED):
+            raise InvalidTransition("сбор уже идёт или завершён")
         self.status = CollectionStatus.RUNNING
         self.progress = "старт"
+        self.error = None
+        self.finished_at = None
 
     def report(self, message: str) -> None:
         if self.status is not CollectionStatus.RUNNING:
@@ -80,14 +83,18 @@ class Collection:
         self.progress = message
 
     def finish(self, error: str | None = None) -> None:
-        if self.status is CollectionStatus.DONE:
-            return
+        """Завершение — только из RUNNING. Причина ошибки не стирается."""
+        if self.status is not CollectionStatus.RUNNING:
+            raise InvalidTransition("завершить можно только идущий сбор")
         self.status = CollectionStatus.DONE
-        self.error = error
-        self.finished_at = datetime.now(timezone.utc)
+        if error is not None:
+            self.error = error
+        self.finished_at = self.finished_at or datetime.now(timezone.utc)
         self.progress = self.progress or "готово"
 
     def fail(self, error: str) -> None:
+        if self.status is not CollectionStatus.RUNNING:
+            raise InvalidTransition("упасть может только идущий сбор")
         self.status = CollectionStatus.FAILED
         self.error = error
-        self.finished_at = datetime.now(timezone.utc)
+        self.finished_at = self.finished_at or datetime.now(timezone.utc)

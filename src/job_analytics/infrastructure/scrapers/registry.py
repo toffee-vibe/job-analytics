@@ -55,7 +55,7 @@ def _build() -> dict[str, ModuleSource]:
         "superjob": ModuleSource("superjob", "RU", superjob),
         "rabota": ModuleSource("rabota", "RU", rabota),
         "telegram": ModuleSource("telegram", "RU", telegram),
-        "infostud": ModuleSource("infostud", "EU", serbia),
+        "infostud": ModuleSource("infostud", "RS", serbia),
         "isbul": ModuleSource("isbul", "TR", turkey),
         "remoteok": ModuleSource("remoteok", "AM", remoteok),
         "remotive": ModuleSource("remotive", "AM", remotive),
