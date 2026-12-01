@@ -10,6 +10,7 @@ from ...domain.vacancies.collection import Region
 from ...domain.vacancies.filters import AnalysisFilters
 
 COUNTRIES = {"RU": "Россия", "RS": "Сербия", "TR": "Турция", "EU": "Европа", "AM": "Америка"}
+SOURCE_COUNTRIES = {**COUNTRIES, "GLOBAL": "Мир"}
 CITIES = {"1": "Москва", "2": "Санкт-Петербург", "3": "Екатеринбург", "4": "Новосибирск",
           "88": "Казань", "66": "Нижний Новгород", "53": "Краснодар", "76": "Ростов-на-Дону"}
 
@@ -95,7 +96,9 @@ def _collect_panel(container, queries, commands) -> None:  # noqa: ANN001
             only_salary = ui.switch("Только с зарплатой")
         regions = ui.select(region_options(), multiple=True, label="Откуда собирать") \
             .props("use-chips outlined").classes("w-full")
-        sources = ui.select({s["key"]: s["name"] for s in catalog}, multiple=True,
+        sources = ui.select(
+            {s["key"]: f"{s['name']} · {SOURCE_COUNTRIES.get(s['country'], s['country'])}"
+             for s in catalog}, multiple=True,
                             label="Площадки", value=[s["key"] for s in catalog]) \
             .props("use-chips outlined").classes("w-full")
 

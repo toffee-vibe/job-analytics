@@ -1,6 +1,7 @@
 """Реестр площадок: модуль-парсер + страна, в которую он пишет."""
 from __future__ import annotations
 
+import inspect
 from dataclasses import dataclass
 from types import ModuleType
 
@@ -10,6 +11,8 @@ from . import (
     berlinstartupjobs,
     habr,
     hh,
+    linkedin_jobs,
+    linkedin_posts,
     himalayas,
     jobicy,
     nomads,
@@ -25,6 +28,14 @@ from . import (
 )
 
 
+def _wants_criteria(func) -> bool:  # noqa: ANN001
+    try:
+        first = next(iter(inspect.signature(func).parameters))
+    except (StopIteration, TypeError, ValueError):
+        return False
+    return first == "criteria"
+
+
 @dataclass(frozen=True, slots=True)
 class ModuleSource:
     """Адаптер: приводит интерфейс модуля-парсера к порту JobSource."""
@@ -38,6 +49,9 @@ class ModuleSource:
         return getattr(self.module, "NAME", self.key)
 
     def search(self, criteria: SearchCriteria, progress) -> list[dict]:
+        # новые адаптеры принимают SearchCriteria, старые — набор аргументов
+        if _wants_criteria(self.module.search):
+            return self.module.search(criteria, progress=progress)
         return self.module.search(
             criteria.query,
             salary_from=criteria.salary_from,
@@ -65,6 +79,9 @@ def _build() -> dict[str, ModuleSource]:
         "jobicy": ModuleSource("jobicy", "AM", jobicy),
         "arbeitnow": ModuleSource("arbeitnow", "EU", arbeitnow),
         "bsj": ModuleSource("bsj", "EU", berlinstartupjobs),
+        # LinkedIn работает по всему миру: GLOBAL проходит любой фильтр стран
+        "linkedin_jobs": ModuleSource("linkedin_jobs", "GLOBAL", linkedin_jobs),
+        "linkedin_posts": ModuleSource("linkedin_posts", "GLOBAL", linkedin_posts),
     }
     return sources
 

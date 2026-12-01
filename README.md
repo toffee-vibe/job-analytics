@@ -66,9 +66,9 @@ src/job_analytics/
 ## Площадки
 
 hh.ru, zarplata.ru, career.habr.com, superjob.ru, rabota.ru, Telegram-каналы,
-poslovi.infostud.com (Сербия), isbul.net (Турция), remoteok.com, remotive.com,
-himalayas.app, workingnomads.co, weworkremotely.com, jobicy.com,
-arbeitnow.com, berlinstartupjobs.com.
+**linkedin.com** (вакансии и посты), poslovi.infostud.com (Сербия), isbul.net
+(Турция), remoteok.com, remotive.com, himalayas.app, workingnomads.co,
+weworkremotely.com, jobicy.com, arbeitnow.com, berlinstartupjobs.com.
 
 Новая площадка — модуль в `infrastructure/scrapers` с функцией `search()` и
 строка в `registry.py`.
@@ -76,7 +76,7 @@ arbeitnow.com, berlinstartupjobs.com.
 ## Тесты
 
 ```bash
-uv run pytest -q        # 45 тестов
+uv run pytest -q        # 51 тест
 ```
 
 ## Ограничения
@@ -86,6 +86,11 @@ uv run pytest -q        # 45 тестов
 - Почты hh.ru не публикует, LinkedIn и Indeed закрыты для анонимных запросов.
 - Дата публикации известна не для всех площадок; без даты вакансия не отсекается
   по возрасту.
+- LinkedIn: вакансии берутся из гостевого поиска (без авторизации, отдаёт 25
+  карточек на страницу и быстро упирается в 429). Постов у LinkedIn нет в
+  публичном поиске: адаптер читает ссылки из \`LINKEDIN_POSTS\` (через запятую)
+  или ищет их через DuckDuckGo — если тот отдал капчу, источник честно пишет об
+  этом в прогрессе и не выдумывает вакансии.
 
 ## Лицензия
 

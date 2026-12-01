@@ -43,7 +43,8 @@ class CollectVacancies:
                 if source is None:
                     errors.append(f"{key}: площадка не найдена")
                     continue
-                if collection.countries and source.country not in collection.countries:
+                if (collection.countries and source.country != "GLOBAL"
+                        and source.country not in collection.countries):
                     continue
                 collection.report(f"{source.name}: поиск")
                 self._collections.save(collection)
