@@ -11,6 +11,7 @@ SOURCES = {
     "habr": ("app.sources.habr", "RU"),
     "superjob": ("app.sources.superjob", "RU"),
     "rabota": ("app.sources.rabota", "RU"),
+    "telegram": ("app.sources.telegram", "RU"),
     "infostud": ("app.sources.serbia", "RS"),
     "isbul": ("app.sources.turkey", "TR"),
     "remoteok": ("app.sources.remoteok", "AM"),
