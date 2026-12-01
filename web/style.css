@@ -133,7 +133,8 @@ button.primary:disabled { opacity: .5; cursor: default; }
 .stat .v small { font-size: 12px; color: var(--dim); font-weight: 500; }
 
 .tags { display: flex; flex-direction: column; gap: 7px; }
-.tagrow { display: grid; grid-template-columns: 44px 150px 1fr 40px; gap: 10px; align-items: center; font-size: 12.5px; }
+.tagrow { display: grid; grid-template-columns: 44px 165px 1fr 40px; gap: 8px; align-items: center; font-size: 12.5px; }
+.tagrow .n { text-align: left; color: #c3ccda; }
 .tagrow.click { cursor: pointer; border-radius: 8px; padding: 2px 4px; margin: -2px -4px; }
 .tagrow.click:hover { background: #1b212b; }
 .tagrow .acts { display: flex; gap: 4px; opacity: .35; }
