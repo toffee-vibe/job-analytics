@@ -5,6 +5,8 @@ from dataclasses import dataclass
 
 from ..domain.vacancies.analysis import Analysis
 from ..domain.vacancies.filters import AnalysisFilters
+from dataclasses import replace
+
 from .dto import AnalysisView, CollectionView, VacancyView
 from .ports import CollectionRepository, VacancyRepository
 
@@ -61,7 +63,15 @@ class CollectionAnalysisHandler:
         rows = [v for v in self.vacancies.by_collection(query.collection_id)
                 if query.filters.matches(v)]
         view = CollectionView.of(collection, self.collections.count_vacancies(query.collection_id))
-        return AnalysisView.of(Analysis.build(rows), view)
+        result = AnalysisView.of(Analysis.build(rows), view)
+        # самопроверка: какая доля вакансий с текстом реально содержит запрос
+        words = [w.lower() for w in collection.query.split() if len(w) > 2]
+        described = [v for v in rows if v.description]
+        if words and described:
+            hits = sum(1 for v in described
+                       if any(w in (v.title + " " + v.description).lower() for w in words))
+            result = replace(result, relevance=round(hits / len(described), 3))
+        return result
 
 
 @dataclass(frozen=True, slots=True)

@@ -92,6 +92,13 @@ class SqlAlchemyCollectionRepository:
             result = conn.execute(delete(collections).where(collections.c.id == collection_id))
             return bool(result.rowcount)
 
+    def has_running(self) -> bool:
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                select(func.count()).select_from(collections)
+                .where(collections.c.status == CollectionStatus.RUNNING.value)).scalar_one()
+        return bool(row)
+
     def fail_stale(self, reason: str) -> int:
         """Сбор, прерванный перезапуском, не должен висеть в статусе running."""
         with self._engine.begin() as conn:
@@ -155,6 +162,40 @@ class SqlAlchemyVacancyRepository:
                 result = conn.execute(statement)
                 saved += int(result.rowcount or 0)
         return saved
+
+    def pending_details(self, limit: int = 200) -> list[tuple[int, str]]:
+        """Вакансии, у которых ещё нет навыков: их надо догрузить со страницы."""
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                select(vacancies.c.id, vacancies.c.url)
+                .where((vacancies.c.skills.is_(None)) | (vacancies.c.skills == "[]"))
+                .where(vacancies.c.source == "hh.ru")
+                .order_by(vacancies.c.id.desc())
+                .limit(limit)
+            ).all()
+        return [(row.id, row.url) for row in rows]
+
+    def save_details(self, vacancy_id: int, description: str, skills: list[str],
+                     published_at: str | None, email: str | None) -> None:
+        with self._engine.begin() as conn:
+            conn.execute(update(vacancies).where(vacancies.c.id == vacancy_id).values(
+                description=description[:4000],
+                skills=json.dumps(skills, ensure_ascii=False),
+                published_at=published_at,
+                email=email,
+            ))
+
+    def skills_coverage(self, collection_id: int) -> tuple[int, int]:
+        with self._engine.connect() as conn:
+            total = conn.execute(
+                select(func.count()).select_from(vacancies)
+                .where(vacancies.c.collection_id == collection_id)).scalar_one()
+            filled = conn.execute(
+                select(func.count()).select_from(vacancies)
+                .where(vacancies.c.collection_id == collection_id)
+                .where((vacancies.c.skills.is_not(None)) & (vacancies.c.skills != "[]"))
+            ).scalar_one()
+        return int(filled), int(total)
 
     def by_collection(self, collection_id: int) -> list[Vacancy]:
         with self._engine.connect() as conn:

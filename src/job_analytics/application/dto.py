@@ -71,6 +71,9 @@ class AnalysisView:
     companies: list[dict]
     sources: dict
     duplicates: int
+    with_skills: int = 0
+    with_details: int = 0
+    relevance: float | None = None
 
     @classmethod
     def of(cls, analysis: Analysis, collection: CollectionView) -> "AnalysisView":
@@ -88,4 +91,6 @@ class AnalysisView:
             companies=[{"name": c.name, "count": c.count} for c in analysis.companies],
             sources={c.name: c.count for c in analysis.sources},
             duplicates=analysis.duplicates,
+            with_skills=sum(1 for v in analysis.vacancies if v.skills.as_list()),
+            with_details=sum(1 for v in analysis.vacancies if v.description),
         )

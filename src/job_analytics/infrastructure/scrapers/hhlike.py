@@ -181,9 +181,10 @@ class Source:
         """Собирает всё по базовым параметрам.
 
         Потолок hh — 100 страниц по 20 карточек, то есть 2000 на запрос. Если
-        вакансий больше, режем запрос по профессиям: это та же выборка, но
-        меньшими кусками. Профессию, которая сама не влезает в 2000, режем
-        дополнительно по датам публикации.
+        вакансий больше, режем запрос по датам публикации: текст и фильтры те же,
+        окна не пересекаются. Разрез по профессиям не используем: для части
+        профессий hh игнорирует текст и отдаёт всю профессию — по запросу
+        «python» приезжали курьеры с «Доставкой еды».
         """
         cap = max_pages * 20
         declared = self._count(base)
@@ -193,26 +194,7 @@ class Source:
             if total:
                 self.declared_total = total
             return used
-
-        used = 0
-        for role in self.roles():
-            if used >= budget:
-                break
-            role_base = dict(base)
-            role_base["professional_role"] = role
-            role_count = self._count(role_base)
-            if not role_count:
-                continue
-            if role_count <= cap:
-                u, _total, _got = self._pages(role_base, seen, items, max_pages, budget - used)
-                used += u
-                if on_progress:
-                    on_progress(len(items), "профессия %s: %d, всего %d из %d"
-                                % (role, role_count, len(items), declared))
-            else:
-                used += self._by_dates(role_base, seen, items, max_pages,
-                                       budget - used, on_progress)
-        return used
+        return self._by_dates(base, seen, items, max_pages, budget, on_progress)
 
     def search(self, query, salary_from=None, exclude_no_salary=False, region=None,
                on_progress=None, max_pages=100, detail_limit=500, budget=2500):
@@ -271,8 +253,20 @@ class Source:
             if on_progress and i % 10 == 0:
                 on_progress(len(items), "детали %d/%d" % (i + 1, min(detail_limit, len(items))))
             time.sleep(0.25)
-        # после догрузки страниц знаем дату публикации — выкидываем старьё
-        return [i for i in items if is_fresh(i.get("published_at"))]
+        # после догрузки знаем дату и текст: выкидываем старьё и то, что попало
+        # в выдачу случайно (hh подмешивает «похожие» вакансии)
+        words = [w.lower() for w in query.split() if len(w) > 2]
+        fresh = []
+        for item in items:
+            if not is_fresh(item.get("published_at")):
+                continue
+            description = (item.get("description") or "").lower()
+            if words and description:
+                blob = item["title"].lower() + " " + " ".join(item.get("skills") or []).lower()
+                if not any(w in blob or w in description for w in words):
+                    continue
+            fresh.append(item)
+        return fresh
 
 
 def salary_from_block(block):

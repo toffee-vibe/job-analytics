@@ -189,6 +189,11 @@ def _analysis_panel(queries, collections_options) -> None:  # noqa: ANN001
         ui.label(f"в анализе {view.count} · с зарплатой {view.with_salary}"
                  + (f" · склеено дублей {view.duplicates}" if view.duplicates else "")) \
             .classes("text-xs opacity-60")
+        coverage = (f"навыки: {view.with_skills} из {view.count} — остальные догружаются в фоне"
+                    if view.with_skills < view.count else "навыки: все вакансии разобраны")
+        if view.relevance is not None:
+            coverage += f" · текст совпадает с запросом: {round(view.relevance * 100)}%"
+        ui.label(coverage).classes("text-xs opacity-60")
 
         with ui.row().classes("w-full gap-4 items-start"):
             with ui.card().classes("flex-1"):

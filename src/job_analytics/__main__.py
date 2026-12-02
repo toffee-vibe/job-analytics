@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import threading
 
 import uvicorn
 from dishka import make_async_container, make_container
@@ -10,6 +11,7 @@ from nicegui import ui
 
 from .application.ports import CollectionRepository
 from .infrastructure.di import ApplicationProvider, SettingsProvider, StorageProvider
+from .infrastructure.enrichment import EnrichmentWorker
 from .infrastructure.logging_setup import setup_logging
 from .presentation.api.app import create_app
 from .presentation.ui.app import register_ui
@@ -27,6 +29,9 @@ def main() -> None:
         "сбор прерван перезапуском сервера")
     if stale:
         log.warning("stale_collections_failed", count=stale)
+    threading.Thread(target=ui_container.get(EnrichmentWorker).run_forever,
+                     name="enrichment", daemon=True).start()
+
     app = create_app()
     setup_dishka(api_container, app)
     register_ui(app, ui_container)

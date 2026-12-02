@@ -36,6 +36,7 @@ from .persistence.sqlalchemy.repository import (
     SqlAlchemySettingsRepository,
     SqlAlchemyVacancyRepository,
 )
+from .enrichment import EnrichmentWorker
 from .runner import ThreadRunner
 from .scrapers.registry import SOURCES, available_sources
 
@@ -78,6 +79,10 @@ class ApplicationProvider(Provider):
     @provide
     def sources(self) -> dict:
         return SOURCES
+
+    @provide
+    def enrichment(self, vacancies: VacancyRepository) -> EnrichmentWorker:
+        return EnrichmentWorker(vacancies)
 
     @provide
     def collect(self, collections: CollectionRepository, vacancies: VacancyRepository,
