@@ -108,14 +108,16 @@ class Money:
         return (self.min + self.max) / 2
 
     def fits(self, minimum: int | None, maximum: int | None) -> bool:
-        """Пересечение вилки с границами: «от N» значит, что вилка дотягивается
-        до N, «до N» — что начинается не позже N. Вакансии без зарплаты
-        проходят только если границы не заданы."""
+        """Вилка целиком должна попасть в границы: «от 300 до 500» — это вакансии,
+        которые платят не меньше 300 и не больше 500. Иначе статистика врёт:
+        при фильтре «до 500» в максимуме всплывала бы вилка 450–700."""
         if self.is_empty:
             return minimum is None and maximum is None
-        if minimum is not None and (self.max or self.min or 0) < minimum:
+        low = self.min if self.min is not None else self.max
+        high = self.max if self.max is not None else self.min
+        if minimum is not None and (low is None or low < minimum):
             return False
-        if maximum is not None and (self.min or self.max or 0) > maximum:
+        if maximum is not None and (high is None or high > maximum):
             return False
         return True
 

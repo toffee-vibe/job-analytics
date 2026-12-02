@@ -153,6 +153,8 @@ def _analysis_panel(queries, collections_options) -> None:  # noqa: ANN001
         salary_from = ui.number("Зарплата от", min=0).classes("w-40")
         salary_to = ui.number("Зарплата до", min=0).classes("w-40")
         only_salary = ui.switch("Только с зарплатой")
+    ui.label("берутся вакансии, чья вилка целиком попадает в диапазон") \
+        .classes("text-xs opacity-60")
     with ui.row().classes("items-end gap-4"):
         skills_in = ui.input("Навыки: только с").classes("w-64")
         skills_out = ui.input("Навыки: исключить").classes("w-64")

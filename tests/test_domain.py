@@ -51,14 +51,22 @@ def test_junk_bounds_are_dropped():
     assert Money(-5_000, 1_000).min is None
 
 
-def test_fits_is_intersection():
+def test_fits_is_inside_range():
     money = Money(100_000, 200_000)
     assert money.fits(None, None)
     assert money.fits(100_000, 200_000)
+    assert money.fits(50_000, 250_000)
+    assert not money.fits(150_000, None)  # нижняя граница ниже запрошенной
+    assert not money.fits(None, 150_000)  # верхняя выше потолка
     assert not money.fits(250_000, None)
-    assert not money.fits(None, 90_000)
     assert not Money.none().fits(100_000, None)
-    assert Money(60_000, 300_000).fits(200_000, None)
+
+
+def test_fits_single_bound_uses_known_edge():
+    only_min = Money(100_000, None)
+    assert only_min.fits(90_000, None)
+    assert not only_min.fits(None, 90_000)
+    assert not only_min.fits(110_000, None)
 
 
 def test_currency_parse():
