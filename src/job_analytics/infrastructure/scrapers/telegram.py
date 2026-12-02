@@ -83,13 +83,31 @@ def search(criteria, progress=None) -> list[dict]:
                 if lo is None and hi is None and not salary_pattern:
                     lo, hi, cur = parse_salary(text)
 
+                skills: list[str] = []
+                skills_pattern = template.get("skills")
+                if skills_pattern:
+                    try:
+                        found = re.findall(skills_pattern, text, re.IGNORECASE)
+                    except re.error:
+                        found = []
+                    flat = []
+                    for value in found:
+                        if isinstance(value, tuple):
+                            flat.extend(value)
+                        elif value:
+                            flat.append(value)
+                    skills = list(dict.fromkeys(v.strip() for v in flat if v and v.strip()))[:20]
+                elif template.get("tags"):
+                    tag_source = _grab(text, template["tags"])
+                    skills = [t.strip() for t in tag_source.split(",") if t.strip()][:20]
+
                 email_match = EMAIL_RE.search(text)
                 items.append({
                     "source": NAME, "url": "https://t.me/" + post_id,
                     "title": title, "company": company,
                     "salary_min": lo, "salary_max": hi, "currency": cur,
                     "region": region, "email": email_match.group(0) if email_match else None,
-                    "description": text[:4000], "skills": [],
+                    "description": text[:4000], "skills": skills,
                     "published_at": post_date.group(1)[:19] if post_date else None,
                 })
             ids = [int(p[0].split("/")[1]) for p in posts if "/" in p[0]]

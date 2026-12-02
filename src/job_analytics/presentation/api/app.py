@@ -17,7 +17,10 @@ from ...application.commands import (
 from ...application.queries import (
     CollectionAnalysisQuery,
     CollectionLinksQuery,
+    FacetsQuery,
     ListCollections,
+    SearchLinksQuery,
+    SearchQuery,
     TelegramSettingsQuery,
 )
 from ...domain.vacancies.collection import Region
@@ -144,6 +147,53 @@ def create_app() -> FastAPI:
         if not bus.dispatch(DeleteCollection(collection_id)):
             raise HTTPException(status_code=404, detail="сбор не найден")
         return {"deleted": collection_id}
+
+    @api.get("/search")
+    @inject
+    async def search(
+        bus: FromDishka[QueryBus],
+        q: str = "",
+        inside: list[str] = Query(default_factory=lambda: ["title", "description", "skills"],
+                                  alias="in"),
+        salary_from: int | None = None,
+        salary_to: int | None = None,
+        only_with_salary: bool = False,
+        only_with_email: bool = False,
+        skill: list[str] = Query(default_factory=list),
+        no_skill: list[str] = Query(default_factory=list),
+        company: list[str] = Query(default_factory=list),
+        no_company: list[str] = Query(default_factory=list),
+    ) -> dict:
+        filters = build_filters(salary_from, salary_to, only_with_salary, only_with_email, "",
+                                skill, no_skill, company, no_company)
+        view = bus.dispatch(SearchQuery(text=q, fields=tuple(inside), filters=filters))
+        return asdict(view)
+
+    @api.get("/search/links")
+    @inject
+    async def search_links(
+        bus: FromDishka[QueryBus],
+        q: str = "",
+        inside: list[str] = Query(default_factory=lambda: ["title", "description", "skills"],
+                                  alias="in"),
+        salary_from: int | None = None,
+        salary_to: int | None = None,
+        only_with_salary: bool = False,
+        only_with_email: bool = False,
+        skill: list[str] = Query(default_factory=list),
+        no_skill: list[str] = Query(default_factory=list),
+        company: list[str] = Query(default_factory=list),
+        no_company: list[str] = Query(default_factory=list),
+    ) -> list[dict]:
+        filters = build_filters(salary_from, salary_to, only_with_salary, only_with_email, "",
+                                skill, no_skill, company, no_company)
+        rows = bus.dispatch(SearchLinksQuery(text=q, fields=tuple(inside), filters=filters))
+        return [asdict(v) for v in rows]
+
+    @api.get("/facets")
+    @inject
+    async def facets(bus: FromDishka[QueryBus]) -> dict:
+        return bus.dispatch(FacetsQuery())
 
     @api.get("/settings/telegram")
     @inject

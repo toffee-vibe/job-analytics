@@ -1,14 +1,27 @@
-"""NiceGUI-интерфейс: три вкладки поверх тех же сценариев."""
+"""NiceGUI-интерфейс.
+
+Состояние живёт в адресе страницы: ссылку можно переслать, вкладки открывать
+новой вкладкой браузера. Анализ и ссылки считаются по всему собранному корпусу,
+а не по одному сбору.
+"""
 from __future__ import annotations
 
+from urllib.parse import urlencode
+
+from fastapi import Request
 from nicegui import ui
 
 from ...application.bus import CommandBus, QueryBus
-from ...application.commands import DeleteCollection, StartCollection, UpdateTelegramSettings
+from ...application.commands import (
+    DeleteCollection,
+    StartCollection,
+    UpdateTelegramSettings,
+)
 from ...application.queries import (
-    CollectionAnalysisQuery,
-    CollectionLinksQuery,
+    FacetsQuery,
     ListCollections,
+    SearchLinksQuery,
+    SearchQuery,
     TelegramSettingsQuery,
 )
 from ...domain.vacancies.collection import Region
@@ -18,6 +31,10 @@ COUNTRIES = {"RU": "Россия", "RS": "Сербия", "TR": "Турция", "
 SOURCE_COUNTRIES = {**COUNTRIES, "GLOBAL": "Мир"}
 CITIES = {"1": "Москва", "2": "Санкт-Петербург", "3": "Екатеринбург", "4": "Новосибирск",
           "88": "Казань", "66": "Нижний Новгород", "53": "Краснодар", "76": "Ростов-на-Дону"}
+TABS = (("collect", "Сбор"), ("analysis", "Анализ"), ("links", "Ссылки"),
+        ("settings", "Настройки"))
+FIELDS = (("title", "название"), ("description", "описание"), ("skills", "навыки"))
+ALL_FIELDS = tuple(key for key, _ in FIELDS)
 
 
 def money(value) -> str:  # noqa: ANN001
@@ -46,208 +63,282 @@ def register_ui(app, container) -> None:  # noqa: ANN001
     def commands() -> CommandBus:
         return container.get(CommandBus)
 
-    def collections_options() -> dict[int, str]:
-        return {c.id: c.title for c in queries().dispatch(ListCollections())}
-
     @ui.page("/")
-    def index_page() -> None:
+    def index_page(request: Request) -> None:
+        params = request.query_params
+        state = {
+            "tab": params.get("tab", "analysis"),
+            "q": (params.get("q") or "").strip(),
+            "inside": list(params.getlist("in")) or list(ALL_FIELDS),
+            "salary_from": params.get("salary_from") or "",
+            "salary_to": params.get("salary_to") or "",
+            "only_salary": params.get("only_salary") == "1",
+            "skills": list(params.getlist("skill")),
+            "no_skills": list(params.getlist("no_skill")),
+            "companies": list(params.getlist("company")),
+            "no_companies": list(params.getlist("no_company")),
+        }
+
+        def make_url(**changes) -> str:
+            merged = {**state, **changes}
+            data: list[tuple[str, str]] = [("tab", merged["tab"])]
+            if merged["q"]:
+                data.append(("q", merged["q"]))
+            for field in merged["inside"]:
+                data.append(("in", field))
+            if merged["salary_from"]:
+                data.append(("salary_from", str(merged["salary_from"])))
+            if merged["salary_to"]:
+                data.append(("salary_to", str(merged["salary_to"])))
+            if merged["only_salary"]:
+                data.append(("only_salary", "1"))
+            for key, param in (("skills", "skill"), ("no_skills", "no_skill"),
+                               ("companies", "company"), ("no_companies", "no_company")):
+                for value in merged[key]:
+                    data.append((param, value))
+            return "/?" + urlencode(data)
+
+        def as_int(value) -> int | None:  # noqa: ANN001
+            try:
+                return int(value) if value not in (None, "") else None
+            except (TypeError, ValueError):
+                return None
+
+        filters = AnalysisFilters(
+            salary_from=as_int(state["salary_from"]),
+            salary_to=as_int(state["salary_to"]),
+            only_with_salary=state["only_salary"],
+            skills=tuple(state["skills"]),
+            excluded_skills=tuple(state["no_skills"]),
+            companies=tuple(state["companies"]),
+            excluded_companies=tuple(state["no_companies"]),
+        )
+        q = state["q"]
+        inside = tuple(state["inside"])
+
         with ui.header().classes("items-center justify-between"):
             ui.label("job-analytics").classes("text-xl font-semibold")
-            ui.label("сбор вакансий и аналитика рынка").classes("text-sm opacity-70")
+            with ui.row().classes("gap-1"):
+                for key, title in TABS:
+                    link = ui.link(title, make_url(tab=key)).classes(
+                        "px-4 py-2 rounded no-underline text-white/80 hover:bg-white/10")
+                    if key == state["tab"]:
+                        link.classes("bg-white/20 text-white")
 
-        with ui.tabs().classes("w-full") as tabs:
-            tab_collect = ui.tab("Сбор")
-            tab_analysis = ui.tab("Анализ")
-            tab_links = ui.tab("Ссылки")
+        with ui.column().classes("w-full max-w-6xl mx-auto gap-4 p-4"):
+            if state["tab"] == "collect":
+                _collect_panel(container, queries, commands, q, make_url)
+            elif state["tab"] == "settings":
+                _settings_panel(queries, commands)
+            else:
+                _search_panel(container, queries, commands, q, inside, filters,
+                              make_url, as_links=state["tab"] == "links")
 
-        with ui.tab_panels(tabs, value=tab_collect).classes("w-full"):
-            with ui.tab_panel(tab_collect):
-                _collect_panel(container, queries, commands)
-            with ui.tab_panel(tab_analysis):
-                _analysis_panel(queries, collections_options)
-            with ui.tab_panel(tab_links):
-                _links_panel(queries, collections_options)
+    def _collect_panel(container, queries, commands, q, make_url) -> None:  # noqa: ANN001
+        catalog = container.get(list[dict])
 
-
-def _collect_panel(container, queries, commands) -> None:  # noqa: ANN001
-    catalog = container.get(list[dict])
-
-    @ui.refreshable
-    def collection_list() -> None:
-        items = queries().dispatch(ListCollections())
-        if not items:
-            ui.label("Пока пусто.").classes("opacity-60")
-            return
-        for item in items:
-            with ui.card().classes("w-full"):
-                with ui.row().classes("items-center justify-between w-full"):
-                    ui.label(item.title).classes("font-medium")
-                    with ui.row().classes("items-center gap-2"):
-                        ui.badge(item.status)
-                        ui.label(f"{item.found} вакансий").classes("text-sm opacity-70")
-                        ui.button(icon="delete", on_click=lambda i=item: _remove(i.id)) \
-                            .props("flat dense color=negative")
-                if item.progress:
-                    ui.label(item.progress).classes("text-xs opacity-60")
-
-    def _remove(collection_id: int) -> None:
-        commands().dispatch(DeleteCollection(collection_id))
-        collection_list.refresh()
-
-    with ui.card().classes("w-full max-w-3xl"):
-        query = ui.input("Текстовый запрос").classes("w-full")
-        with ui.row().classes("items-end gap-4"):
-            salary = ui.number("Зарплата от, ₽", min=0, step=10000).classes("w-48")
-            only_salary = ui.switch("Только с зарплатой")
-        regions = ui.select(region_options(), multiple=True, label="Откуда собирать") \
-            .props("use-chips outlined").classes("w-full")
-        sources = ui.select(
-            {s["key"]: f"{s['name']} · {SOURCE_COUNTRIES.get(s['country'], s['country'])}"
-             for s in catalog}, multiple=True,
-                            label="Площадки", value=[s["key"] for s in catalog]) \
-            .props("use-chips outlined").classes("w-full")
-
-        settings = queries().dispatch(TelegramSettingsQuery())
-        channels = ui.input("Свои Telegram-каналы (через запятую)",
-                            value=", ".join(settings["channels"])).classes("w-full")
-        template = ui.textarea(
-            "Шаблон разбора поста (JSON: title/company/salary/region)",
-            value=settings["template"]).classes("w-full")
-
-        def save_settings() -> None:
-            commands().dispatch(UpdateTelegramSettings(
-                channels=tuple(c.strip() for c in (channels.value or "").split(",") if c.strip()),
-                template=template.value or "",
-            ))
-            ui.notify("Настройки Telegram сохранены", type="positive")
-
-        ui.button("Сохранить настройки Telegram", on_click=save_settings).props("flat")
-
-        def start() -> None:
-            if not query.value:
-                ui.notify("Нужен текстовый запрос", type="warning")
+        @ui.refreshable
+        def collection_list() -> None:
+            try:
+                items = queries().dispatch(ListCollections())
+            except Exception:  # noqa: BLE001
+                ui.label("Список сборов недоступен — возможно, обновилась база") \
+                    .classes("text-negative")
                 return
-            commands().dispatch(StartCollection(
-                query=query.value.strip(),
-                sources=tuple(sources.value or ()),
-                regions=parse_regions(list(regions.value or [])),
-                salary_from=int(salary.value) if salary.value else None,
-                exclude_no_salary=only_salary.value,
-            ))
-            ui.notify("Сбор запущен", type="positive")
+            if not items:
+                ui.label("Пока пусто.").classes("opacity-60")
+                return
+            for item in items:
+                with ui.card().classes("w-full"):
+                    with ui.row().classes("items-center justify-between w-full"):
+                        ui.label(item.title).classes("font-medium")
+                        with ui.row().classes("items-center gap-2"):
+                            ui.badge(item.status)
+                            ui.label(f"{item.found} вакансий").classes("text-sm opacity-70")
+                            ui.button(icon="delete", on_click=lambda i=item: _remove(i.id)) \
+                                .props("flat dense color=negative")
+                    if item.progress:
+                        ui.label(item.progress).classes("text-xs opacity-60")
+
+        def _remove(collection_id: int) -> None:
+            commands().dispatch(DeleteCollection(collection_id))
             collection_list.refresh()
 
-        ui.button("Начать", on_click=start).props("color=primary")
+        with ui.card().classes("w-full"):
+            query = ui.input("Текстовый запрос", value=q).classes("w-full")
+            with ui.row().classes("items-end gap-4"):
+                salary = ui.number("Зарплата от, ₽", min=0, step=10000).classes("w-48")
+                only_salary = ui.switch("Только с зарплатой")
+            regions = ui.select(region_options(), multiple=True, label="Откуда собирать") \
+                .props("use-chips outlined").classes("w-full")
+            sources = ui.select(
+                {s["key"]: f"{s['name']} · {SOURCE_COUNTRIES.get(s['country'], s['country'])}"
+                 for s in catalog}, multiple=True, label="Площадки",
+                value=[s["key"] for s in catalog]).props("use-chips outlined").classes("w-full")
 
-    ui.timer(2.0, collection_list.refresh)
-    collection_list()
+            def start() -> None:
+                if not query.value:
+                    ui.notify("Нужен текстовый запрос", type="warning")
+                    return
+                commands().dispatch(StartCollection(
+                    query=query.value.strip(),
+                    sources=tuple(sources.value or ()),
+                    regions=parse_regions(list(regions.value or [])),
+                    salary_from=int(salary.value) if salary.value else None,
+                    exclude_no_salary=only_salary.value,
+                ))
+                ui.notify("Сбор запущен", type="positive")
+                ui.navigate.to(make_url(tab="collect", q=query.value.strip()))
 
+            ui.button("Начать", on_click=start).props("color=primary")
 
-def _split(value: str) -> tuple[str, ...]:  # noqa: ANN001
-    return tuple(part.strip() for part in (value or "").split(",") if part.strip())
+        ui.timer(2.0, collection_list.refresh)
+        collection_list()
 
+    def _settings_panel(queries, commands) -> None:  # noqa: ANN001
+        settings = queries().dispatch(TelegramSettingsQuery())
+        with ui.card().classes("w-full"):
+            ui.label("Telegram").classes("font-semibold")
+            ui.label("Каналы через запятую: forpython, @my_channel, https://t.me/s/name") \
+                .classes("text-xs opacity-60")
+            channels = ui.input("Каналы", value=", ".join(settings["channels"])).classes("w-full")
+            ui.label("Шаблон разбора поста — JSON с регулярками title / company / salary / "
+                     "region / skills (навыки опциональны)") \
+                .classes("text-xs opacity-60")
+            template = ui.textarea("Шаблон", value=settings["template"]).classes("w-full")
+            ui.label('пример: {"title": "^(.+)", "salary": "Зарплата[:\\\\s]*(.+)", '
+                     '"skills": "(Python|Django|SQL)"}').classes("text-xs opacity-60 font-mono")
 
-def _analysis_panel(queries, collections_options) -> None:  # noqa: ANN001
-    collection = ui.select(collections_options(), label="Сбор").classes("w-96")
-    with ui.row().classes("items-end gap-4"):
-        salary_from = ui.number("Зарплата от", min=0).classes("w-40")
-        salary_to = ui.number("Зарплата до", min=0).classes("w-40")
-        only_salary = ui.switch("Только с зарплатой")
-    ui.label("берутся вакансии, чья вилка целиком попадает в диапазон") \
-        .classes("text-xs opacity-60")
-    with ui.row().classes("items-end gap-4"):
-        skills_in = ui.input("Навыки: только с").classes("w-64")
-        skills_out = ui.input("Навыки: исключить").classes("w-64")
-    with ui.row().classes("items-end gap-4"):
-        companies_in = ui.input("Компании: только").classes("w-64")
-        companies_out = ui.input("Компании: исключить").classes("w-64")
+            def save() -> None:
+                commands().dispatch(UpdateTelegramSettings(
+                    channels=tuple(c.strip() for c in (channels.value or "").split(",") if c.strip()),
+                    template=template.value or "",
+                ))
+                ui.notify("Сохранено", type="positive")
 
-    @ui.refreshable
-    def result() -> None:
-        if not collection.value:
-            ui.label("Выбери сбор.").classes("opacity-60")
+            ui.button("Сохранить", on_click=save).props("color=primary")
+
+    def _search_panel(container, queries, commands, q, inside, filters, make_url,
+                      as_links: bool) -> None:  # noqa: ANN001
+        data = queries().dispatch(FacetsQuery())
+        skill_options = data.get("skills", [])
+        company_options = data.get("companies", [])
+
+        with ui.card().classes("w-full"):
+            with ui.row().classes("items-end gap-4 w-full"):
+                text = ui.input("Поиск по корпусу", value=q).classes("flex-1")
+                fields = ui.select({key: label for key, label in FIELDS}, multiple=True,
+                                   label="Где искать", value=list(inside)) \
+                    .props("use-chips outlined").classes("w-72")
+            with ui.row().classes("items-end gap-4"):
+                salary_from = ui.number("Зарплата от", value=filters.salary_from,
+                                        min=0).classes("w-40")
+                salary_to = ui.number("Зарплата до", value=filters.salary_to,
+                                      min=0).classes("w-40")
+                only_salary = ui.switch("Только с зарплатой", value=filters.only_with_salary)
+            ui.label("вилка вакансии должна целиком попадать в диапазон") \
+                .classes("text-xs opacity-60")
+            with ui.row().classes("items-end gap-4 w-full"):
+                skills = ui.select(skill_options, multiple=True, label="Навыки: только с",
+                                   value=list(filters.skills),
+                                   new_value_mode="add-unique") \
+                    .props("use-chips outlined").classes("flex-1")
+                no_skills = ui.select(skill_options, multiple=True, label="Навыки: исключить",
+                                      value=list(filters.excluded_skills),
+                                      new_value_mode="add-unique") \
+                    .props("use-chips outlined").classes("flex-1")
+            with ui.row().classes("items-end gap-4 w-full"):
+                companies = ui.select(company_options, multiple=True, label="Компании: только",
+                                      value=list(filters.companies),
+                                      new_value_mode="add-unique") \
+                    .props("use-chips outlined").classes("flex-1")
+                no_companies = ui.select(company_options, multiple=True,
+                                         label="Компании: исключить",
+                                         value=list(filters.excluded_companies),
+                                         new_value_mode="add-unique") \
+                    .props("use-chips outlined").classes("flex-1")
+
+            def apply() -> None:
+                ui.navigate.to(make_url(
+                    tab="links" if as_links else "analysis",
+                    q=text.value or "",
+                    inside=list(fields.value or []),
+                    salary_from=salary_from.value or "",
+                    salary_to=salary_to.value or "",
+                    only_salary=bool(only_salary.value),
+                    skills=list(skills.value or []),
+                    no_skills=list(no_skills.value or []),
+                    companies=list(companies.value or []),
+                    no_companies=list(no_companies.value or []),
+                ))
+
+            ui.button("Применить", on_click=apply).props("color=primary")
+
+        if as_links:
+            rows = queries().dispatch(SearchLinksQuery(text=q, fields=inside, filters=filters))
+            ui.label(f"{len(rows)} вакансий").classes("text-sm opacity-60")
+            ui.table(
+                columns=[{"name": "title", "label": "Вакансия", "field": "title", "align": "left"},
+                         {"name": "date", "label": "Опубликована", "field": "date", "align": "left"},
+                         {"name": "salary", "label": "Зарплата", "field": "salary", "align": "left"},
+                         {"name": "company", "label": "Компания", "field": "company", "align": "left"},
+                         {"name": "url", "label": "Ссылка", "field": "url", "align": "left"}],
+                rows=[{"title": v.title, "date": v.published_at or "—",
+                       "salary": money(v.salary_min or v.salary_max),
+                       "company": v.company or "—", "url": v.url} for v in rows],
+                pagination=25,
+            ).classes("w-full").props("dense")
             return
-        filters = AnalysisFilters(
-            salary_from=int(salary_from.value) if salary_from.value else None,
-            salary_to=int(salary_to.value) if salary_to.value else None,
-            only_with_salary=only_salary.value,
-            skills=_split(skills_in.value),
-            excluded_skills=_split(skills_out.value),
-            companies=_split(companies_in.value),
-            excluded_companies=_split(companies_out.value),
-        )
-        view = queries().dispatch(CollectionAnalysisQuery(collection.value, filters))
-        if view is None:
-            ui.label("Сбор не найден").classes("text-negative")
-            return
+
+        view = queries().dispatch(SearchQuery(text=q, fields=inside, filters=filters))
+        if q and not view.count:
+            _auto_collect(container, queries, commands, q)
+
         with ui.row().classes("gap-4"):
             for label, value in (("минимум", view.salary["min"]), ("медиана", view.salary["median"]),
                                  ("средняя", view.salary["mean"]), ("максимум", view.salary["max"])):
                 with ui.card().classes("min-w-40"):
                     ui.label(label).classes("text-xs uppercase opacity-60")
                     ui.label(money(value)).classes("text-xl font-semibold")
-        ui.label(f"в анализе {view.count} · с зарплатой {view.with_salary}"
+        ui.label(f"в выборке {view.count} · с зарплатой {view.with_salary}"
                  + (f" · склеено дублей {view.duplicates}" if view.duplicates else "")) \
             .classes("text-xs opacity-60")
         coverage = (f"навыки: {view.with_skills} из {view.count} — остальные догружаются в фоне"
                     if view.with_skills < view.count else "навыки: все вакансии разобраны")
-        if view.relevance is not None:
-            coverage += f" · текст совпадает с запросом: {round(view.relevance * 100)}%"
         ui.label(coverage).classes("text-xs opacity-60")
 
         with ui.row().classes("w-full gap-4 items-start"):
             with ui.card().classes("flex-1"):
                 ui.label("Навыки").classes("font-semibold")
                 top = max((s["count"] for s in view.skills), default=1)
-                for item in view.skills[:15]:
+                for item in view.skills[:20]:
                     with ui.row().classes("items-center gap-2 w-full no-wrap"):
-                        ui.label(item["name"]).classes("w-48")
-                        ui.linear_progress(value=item["count"] / top, show_value=False).classes("flex-1")
+                        ui.link(item["name"], make_url(tab="links", skills=[item["name"]])) \
+                            .classes("w-48 no-underline")
+                        ui.linear_progress(value=item["count"] / top,
+                                           show_value=False).classes("flex-1")
                         ui.label(str(item["count"])).classes("w-12 text-right")
             with ui.card().classes("flex-1"):
                 ui.label("Компании").classes("font-semibold")
                 top = max((c["count"] for c in view.companies), default=1)
-                for item in view.companies[:15]:
+                for item in view.companies[:20]:
                     with ui.row().classes("items-center gap-2 w-full no-wrap"):
-                        ui.label(item["name"]).classes("w-48 truncate")
-                        ui.linear_progress(value=item["count"] / top, show_value=False).classes("flex-1")
+                        ui.link(item["name"], make_url(tab="links",
+                                                       companies=[item["name"]])) \
+                            .classes("w-48 truncate no-underline")
+                        ui.linear_progress(value=item["count"] / top,
+                                           show_value=False).classes("flex-1")
                         ui.label(str(item["count"])).classes("w-12 text-right")
 
-    for widget in (collection, salary_from, salary_to, only_salary,
-                   skills_in, skills_out, companies_in, companies_out):
-        widget.on_value_change(lambda _: result.refresh())
-    result()
-
-
-def _links_panel(queries, collections_options) -> None:  # noqa: ANN001
-    collection = ui.select(collections_options(), label="Сбор").classes("w-96")
-    with ui.row().classes("items-end gap-4"):
-        only_salary = ui.switch("Только с зарплатой")
-        skills_in = ui.input("Навыки").classes("w-56")
-        companies_in = ui.input("Компании").classes("w-56")
-
-    @ui.refreshable
-    def table_view() -> None:
-        if not collection.value:
-            ui.label("Выбери сбор.").classes("opacity-60")
+    def _auto_collect(container, queries, commands, q) -> None:  # noqa: ANN001
+        """Пришли по ссылке на анализ, а таких данных нет — запускаем сбор."""
+        try:
+            existing = queries().dispatch(ListCollections())
+        except Exception:  # noqa: BLE001
             return
-        filters = AnalysisFilters(
-            only_with_salary=only_salary.value,
-            skills=_split(skills_in.value),
-            companies=_split(companies_in.value),
-        )
-        rows = queries().dispatch(CollectionLinksQuery(collection.value, filters)) or []
-        ui.label(f"{len(rows)} вакансий").classes("text-xs opacity-60")
-        ui.table(
-            columns=[{"name": "title", "label": "Вакансия", "field": "title", "align": "left"},
-                     {"name": "date", "label": "Опубликована", "field": "date", "align": "left"},
-                     {"name": "salary", "label": "Зарплата", "field": "salary", "align": "left"},
-                     {"name": "url", "label": "Ссылка", "field": "url", "align": "left"}],
-            rows=[{"title": v.title, "date": v.published_at or "—",
-                   "salary": money(v.salary_min or v.salary_max), "url": v.url} for v in rows],
-            pagination=25,
-        ).classes("w-full").props("dense")
-
-    for widget in (collection, only_salary, skills_in, companies_in):
-        widget.on_value_change(lambda _: table_view.refresh())
-    table_view()
+        if any(collection.query == q for collection in existing):
+            return
+        sources = tuple(item["key"] for item in container.get(list[dict]))
+        commands().dispatch(StartCollection(
+            query=q, sources=sources, regions=(), salary_from=None, exclude_no_salary=False))
+        ui.notify(f"Данных по «{q}» нет — запустил сбор", type="info")

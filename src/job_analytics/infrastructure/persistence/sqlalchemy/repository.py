@@ -5,7 +5,7 @@ import json
 from datetime import datetime
 from typing import Iterable
 
-from sqlalchemy import Engine, delete, func, insert, select, update
+from sqlalchemy import Engine, and_, delete, func, insert, or_, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from ....domain.shared.money import Currency, Money, Period
@@ -84,7 +84,13 @@ class SqlAlchemyCollectionRepository:
     def all(self) -> list[Collection]:
         with self._engine.connect() as conn:
             rows = conn.execute(select(collections).order_by(collections.c.id.desc())).all()
-        return [self._row_to_collection(r) for r in rows]
+        result = []
+        for row in rows:
+            try:
+                result.append(self._row_to_collection(row))
+            except Exception:  # noqa: BLE001 — битая запись не должна ломать список
+                continue
+        return result
 
     def delete(self, collection_id: int) -> bool:
         with self._engine.begin() as conn:
@@ -229,20 +235,68 @@ class SqlAlchemyVacancyRepository:
             ).scalar_one()
         return int(filled), int(total)
 
+    @staticmethod
+    def _to_vacancy(row) -> Vacancy:  # noqa: ANN001
+        return Vacancy(
+            source=row.source, url=row.url, title=row.title,
+            company=Company(row.company or ""),
+            salary=Money(row.salary_min, row.salary_max,
+                         Currency.parse(row.currency), Period.parse(row.period)),
+            region=row.region, email=row.email, description=row.description or "",
+            skills=Skills.parse(json.loads(row.skills or "[]")),
+            published_at=_dt(row.published_at),
+        )
+
     def by_collection(self, collection_id: int) -> list[Vacancy]:
         with self._engine.connect() as conn:
             rows = conn.execute(
                 select(vacancies).where(vacancies.c.collection_id == collection_id)
                 .order_by(vacancies.c.id.desc())).all()
-        return [
-            Vacancy(
-                source=row.source, url=row.url, title=row.title,
-                company=Company(row.company or ""),
-                salary=Money(row.salary_min, row.salary_max,
-                             Currency.parse(row.currency), Period.parse(row.period)),
-                region=row.region, email=row.email, description=row.description or "",
-                skills=Skills.parse(json.loads(row.skills or "[]")),
-                published_at=_dt(row.published_at),
-            )
-            for row in rows
-        ]
+        return [self._to_vacancy(row) for row in rows]
+
+    def search(self, terms: tuple[str, ...], fields: tuple[str, ...],
+               limit: int = 50000) -> list[Vacancy]:
+        """Поиск по всему собранному корпусу, без привязки к сбору."""
+        conditions = []
+        for term in terms:
+            pattern = f"%{term}%"
+            parts = []
+            if "title" in fields:
+                parts.append(vacancies.c.title.ilike(pattern))
+            if "description" in fields:
+                parts.append(vacancies.c.description.ilike(pattern))
+            if "skills" in fields:
+                parts.append(vacancies.c.skills.ilike(pattern))
+            if not parts:
+                parts.append(vacancies.c.title.ilike(pattern))
+            conditions.append(or_(*parts))
+        statement = select(vacancies)
+        if conditions:
+            statement = statement.where(and_(*conditions))
+        with self._engine.connect() as conn:
+            rows = conn.execute(statement.limit(limit)).all()
+        return [self._to_vacancy(row) for row in rows]
+
+    def facets(self, limit: int = 300) -> dict:
+        """Значения для подсказок в фильтрах."""
+        with self._engine.connect() as conn:
+            companies = conn.execute(
+                select(vacancies.c.company, func.count().label("n"))
+                .where(vacancies.c.company.is_not(None))
+                .where(vacancies.c.company != "")
+                .group_by(vacancies.c.company).order_by(func.count().desc()).limit(limit)
+            ).all()
+            skills = conn.execute(
+                select(vacancies.c.skills).where(vacancies.c.skills.is_not(None))
+                .limit(20000)
+            ).all()
+        counter: dict[str, int] = {}
+        for (raw,) in skills:
+            try:
+                for name in json.loads(raw or "[]"):
+                    counter[name] = counter.get(name, 0) + 1
+            except ValueError:
+                continue
+        top = sorted(counter.items(), key=lambda pair: pair[1], reverse=True)[:limit]
+        return {"companies": [row.company for row in companies],
+                "skills": [name for name, _ in top]}

@@ -28,6 +28,59 @@ class ListCollectionsHandler:
 
 
 @dataclass(frozen=True, slots=True)
+class SearchQuery:
+    """Поиск по всему корпусу: текст, поля и фильтры."""
+
+    text: str = ""
+    fields: tuple[str, ...] = ("title", "description", "skills")
+    filters: AnalysisFilters = AnalysisFilters()
+
+
+def search_terms(text: str) -> tuple[str, ...]:
+    return tuple(word for word in text.lower().split() if len(word) > 2)
+
+
+@dataclass(slots=True)
+class SearchAnalysisHandler:
+    vacancies: VacancyRepository
+
+    def __call__(self, query: SearchQuery) -> AnalysisView:
+        rows = self.vacancies.search(search_terms(query.text), query.fields)
+        rows = [v for v in rows if query.filters.matches(v)]
+        return AnalysisView.of(Analysis.build(rows))
+
+
+@dataclass(frozen=True, slots=True)
+class SearchLinksQuery:
+    text: str = ""
+    fields: tuple[str, ...] = ("title", "description", "skills")
+    filters: AnalysisFilters = AnalysisFilters()
+
+
+@dataclass(slots=True)
+class SearchLinksHandler:
+    vacancies: VacancyRepository
+
+    def __call__(self, query: SearchLinksQuery) -> list[VacancyView]:
+        rows = self.vacancies.search(search_terms(query.text), query.fields)
+        rows = [v for v in rows if query.filters.matches(v)]
+        return [VacancyView.of(v) for v in rows]
+
+
+@dataclass(frozen=True, slots=True)
+class FacetsQuery:
+    pass
+
+
+@dataclass(slots=True)
+class FacetsHandler:
+    vacancies: VacancyRepository
+
+    def __call__(self, _: FacetsQuery) -> dict:
+        return self.vacancies.facets()
+
+
+@dataclass(frozen=True, slots=True)
 class TelegramSettingsQuery:
     pass
 

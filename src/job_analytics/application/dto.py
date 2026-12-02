@@ -63,7 +63,7 @@ class VacancyView:
 
 @dataclass(slots=True)
 class AnalysisView:
-    collection: CollectionView
+    collection: CollectionView | None
     count: int
     with_salary: int
     salary: dict
@@ -76,7 +76,7 @@ class AnalysisView:
     relevance: float | None = None
 
     @classmethod
-    def of(cls, analysis: Analysis, collection: CollectionView) -> "AnalysisView":
+    def of(cls, analysis: Analysis, collection: CollectionView | None = None) -> "AnalysisView":
         s = analysis.salary
         return cls(
             collection=collection,

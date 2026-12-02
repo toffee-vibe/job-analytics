@@ -8,6 +8,9 @@ sync:
 run:
 	uv run job-analytics
 
+dev:
+	DEV_RELOAD=1 uv run job-analytics
+
 test:
 	uv run pytest -q
 

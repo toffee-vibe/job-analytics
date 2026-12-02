@@ -1,8 +1,12 @@
-"""Запуск: uvicorn отдаёт и REST, и NiceGUI-интерфейс."""
+"""Запуск: uvicorn отдаёт и REST, и NiceGUI-интерфейс.
+
+DEV_RELOAD=1 перезапускает сервер при изменении кода в src/.
+"""
 from __future__ import annotations
 
 import os
 import threading
+from pathlib import Path
 
 import uvicorn
 from dishka import make_async_container, make_container
@@ -17,7 +21,8 @@ from .presentation.api.app import create_app
 from .presentation.ui.app import register_ui
 
 
-def main() -> None:
+def build_app():
+    """Собирает приложение целиком: контейнеры, фон, API и интерфейс."""
     log = setup_logging(os.environ.get("LOG_LEVEL", "INFO"))
     database = os.environ.get("JOB_DB", "data/app.db")
     providers = (SettingsProvider(database), StorageProvider(), ApplicationProvider())
@@ -25,10 +30,12 @@ def main() -> None:
     # поэтому контейнеров два, провайдеры одни и те же.
     api_container = make_async_container(*providers)
     ui_container = make_container(*providers)
+
     stale = ui_container.get(CollectionRepository).fail_stale(
         "сбор прерван перезапуском сервера")
     if stale:
         log.warning("stale_collections_failed", count=stale)
+
     threading.Thread(target=ui_container.get(EnrichmentWorker).run_forever,
                      name="enrichment", daemon=True).start()
 
@@ -36,11 +43,18 @@ def main() -> None:
     setup_dishka(api_container, app)
     register_ui(app, ui_container)
     ui.run_with(app, storage_secret="job-analytics")
+    return app
 
+
+def main() -> None:
     host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "8099"))
-    log.info("server_start", host=host, port=port)
-    uvicorn.run(app, host=host, port=port, log_level="warning")
+    if os.environ.get("DEV_RELOAD") == "1":
+        root = Path(__file__).resolve().parents[1]
+        uvicorn.run("job_analytics.__main__:build_app", factory=True, host=host, port=port,
+                    reload=True, reload_dirs=[str(root)], log_level="info")
+        return
+    uvicorn.run(build_app(), host=host, port=port, log_level="warning")
 
 
 if __name__ == "__main__":

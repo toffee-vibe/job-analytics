@@ -25,8 +25,14 @@ from ..application.queries import (
     CollectionAnalysisQuery,
     CollectionLinksHandler,
     CollectionLinksQuery,
+    FacetsHandler,
+    FacetsQuery,
     ListCollections,
     ListCollectionsHandler,
+    SearchAnalysisHandler,
+    SearchLinksHandler,
+    SearchLinksQuery,
+    SearchQuery,
     TelegramSettingsHandler,
     TelegramSettingsQuery,
 )
@@ -115,6 +121,9 @@ class ApplicationProvider(Provider):
         bus.register(CollectionAnalysisQuery, CollectionAnalysisHandler(collections, vacancies))
         bus.register(CollectionLinksQuery, CollectionLinksHandler(collections, vacancies))
         bus.register(TelegramSettingsQuery, TelegramSettingsHandler(settings))
+        bus.register(SearchQuery, SearchAnalysisHandler(vacancies))
+        bus.register(FacetsQuery, FacetsHandler(vacancies))
+        bus.register(SearchLinksQuery, SearchLinksHandler(vacancies))
         return bus
 
     @provide
