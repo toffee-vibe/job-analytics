@@ -195,6 +195,13 @@ def test_filters_company_substring_and_skills():
     assert AnalysisFilters(skills=("JavaScript",)).matches(TECH)
 
 
+def test_filters_require_all_selected_skills():
+    both = Vacancy(source="t", url="https://x/9", title="Python", company=Company("Acme"),
+                   skills=Skills.parse(["Python", "Django"]))
+    assert AnalysisFilters(skills=("Python", "Django")).matches(both)
+    assert not AnalysisFilters(skills=("Python", "Kafka")).matches(both)
+
+
 def test_filters_ignore_empty_strings():
     assert AnalysisFilters(companies=("", " ")).matches(SBER)
     assert AnalysisFilters(excluded_skills=("",)).matches(SBER)

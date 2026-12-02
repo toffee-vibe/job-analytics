@@ -56,6 +56,38 @@ def parse_regions(keys: list[str]) -> tuple[Region, ...]:
     return tuple(regions)
 
 
+def as_int(value) -> int | None:  # noqa: ANN001
+    """NiceGUI отдаёт числа как float: «300000.0» тоже должно стать 300000."""
+    if value in (None, ""):
+        return None
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def build_url(state: dict, **changes) -> str:
+    """Собирает адрес страницы: состояние интерфейса живёт в query-параметрах."""
+    merged = {**state, **changes}
+    data: list[tuple[str, str]] = [("tab", merged["tab"])]
+    if merged["q"]:
+        data.append(("q", merged["q"]))
+    for field in merged["inside"]:
+        data.append(("in", field))
+    for key in ("salary_from", "salary_to"):
+        number = as_int(merged.get(key))
+        if number is not None:
+            data.append((key, str(number)))
+    if merged["only_salary"]:
+        data.append(("only_salary", "1"))
+    for key, param in (("skills", "skill"), ("no_skills", "no_skill"),
+                       ("companies", "company"), ("no_companies", "no_company")):
+        for value in merged.get(key) or ():
+            if value:
+                data.append((param, value))
+    return "/?" + urlencode(data)
+
+
 def register_ui(app, container) -> None:  # noqa: ANN001
     def queries() -> QueryBus:
         return container.get(QueryBus)
@@ -80,29 +112,7 @@ def register_ui(app, container) -> None:  # noqa: ANN001
         }
 
         def make_url(**changes) -> str:
-            merged = {**state, **changes}
-            data: list[tuple[str, str]] = [("tab", merged["tab"])]
-            if merged["q"]:
-                data.append(("q", merged["q"]))
-            for field in merged["inside"]:
-                data.append(("in", field))
-            if merged["salary_from"]:
-                data.append(("salary_from", str(merged["salary_from"])))
-            if merged["salary_to"]:
-                data.append(("salary_to", str(merged["salary_to"])))
-            if merged["only_salary"]:
-                data.append(("only_salary", "1"))
-            for key, param in (("skills", "skill"), ("no_skills", "no_skill"),
-                               ("companies", "company"), ("no_companies", "no_company")):
-                for value in merged[key]:
-                    data.append((param, value))
-            return "/?" + urlencode(data)
-
-        def as_int(value) -> int | None:  # noqa: ANN001
-            try:
-                return int(value) if value not in (None, "") else None
-            except (TypeError, ValueError):
-                return None
+            return build_url(state, **changes)
 
         filters = AnalysisFilters(
             salary_from=as_int(state["salary_from"]),

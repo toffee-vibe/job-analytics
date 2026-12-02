@@ -42,7 +42,8 @@ class AnalysisFilters:
                                  " ".join(vacancy.skills.as_list())]).lower()
             if self.query.lower() not in haystack:
                 return False
-        if self.skills and not any(vacancy.has_skill(s) for s in self.skills):
+        # несколько навыков в «только с» — это «и»: вакансия должна содержать все
+        if self.skills and not all(vacancy.has_skill(s) for s in self.skills):
             return False
         if any(vacancy.has_skill(s) for s in self.excluded_skills):
             return False
