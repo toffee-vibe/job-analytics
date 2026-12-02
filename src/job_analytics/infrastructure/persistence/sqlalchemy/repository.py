@@ -163,27 +163,59 @@ class SqlAlchemyVacancyRepository:
                 saved += int(result.rowcount or 0)
         return saved
 
-    def pending_details(self, limit: int = 200) -> list[tuple[int, str]]:
-        """Вакансии, у которых ещё нет навыков: их надо догрузить со страницы."""
+    def pending_details(self, limit: int = 200) -> list[tuple[int, str, str]]:
+        """Вакансии без навыков: их надо догрузить со страницы."""
         with self._engine.connect() as conn:
             rows = conn.execute(
-                select(vacancies.c.id, vacancies.c.url)
-                .where((vacancies.c.skills.is_(None)) | (vacancies.c.skills == "[]"))
+                select(vacancies.c.id, vacancies.c.url, vacancies.c.title)
+                .where(vacancies.c.details_at.is_(None))
                 .where(vacancies.c.source == "hh.ru")
                 .order_by(vacancies.c.id.desc())
                 .limit(limit)
             ).all()
-        return [(row.id, row.url) for row in rows]
+        return [(row.id, row.url, row.title) for row in rows]
+
+    def described_without_skills(self, limit: int = 200) -> list[tuple[int, str, str]]:
+        """Уже с описанием, но без навыков: можно разобрать без запроса к сайту."""
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                select(vacancies.c.id, vacancies.c.title, vacancies.c.description)
+                .where(vacancies.c.details_at.is_(None))
+                .where(vacancies.c.description.is_not(None))
+                .where(vacancies.c.description != "")
+                .limit(limit)
+            ).all()
+        return [(row.id, row.title, row.description) for row in rows]
+
+    def titled_without_skills(self, limit: int = 500) -> list[tuple[int, str]]:
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                select(vacancies.c.id, vacancies.c.title)
+                .where(vacancies.c.title_at.is_(None))
+                .limit(limit)
+            ).all()
+        return [(row.id, row.title) for row in rows]
+
+    def set_skills(self, vacancy_id: int, skills: list[str] | None) -> None:
+        values = {"title_at": datetime.now().isoformat(timespec="seconds")}
+        if skills:
+            values["skills"] = json.dumps(skills, ensure_ascii=False)
+        with self._engine.begin() as conn:
+            conn.execute(update(vacancies).where(vacancies.c.id == vacancy_id).values(**values))
 
     def save_details(self, vacancy_id: int, description: str, skills: list[str],
                      published_at: str | None, email: str | None) -> None:
+        values = {
+            "description": description[:4000],
+            "skills": json.dumps(skills, ensure_ascii=False),
+            "details_at": datetime.now().isoformat(timespec="seconds"),
+        }
+        if published_at:
+            values["published_at"] = published_at
+        if email:
+            values["email"] = email
         with self._engine.begin() as conn:
-            conn.execute(update(vacancies).where(vacancies.c.id == vacancy_id).values(
-                description=description[:4000],
-                skills=json.dumps(skills, ensure_ascii=False),
-                published_at=published_at,
-                email=email,
-            ))
+            conn.execute(update(vacancies).where(vacancies.c.id == vacancy_id).values(**values))
 
     def skills_coverage(self, collection_id: int) -> tuple[int, int]:
         with self._engine.connect() as conn:

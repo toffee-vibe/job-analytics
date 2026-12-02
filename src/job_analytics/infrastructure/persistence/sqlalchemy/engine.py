@@ -26,4 +26,15 @@ def make_engine(path: str = "data/app.db") -> Engine:
         cursor.close()
 
     metadata.create_all(engine)
+    _migrate(engine)
     return engine
+
+
+def _migrate(engine: Engine) -> None:
+    """Доводим старую базу до текущей схемы: SQLite не умеет ADD COLUMN IF NOT EXISTS."""
+    with engine.begin() as conn:
+        columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(vacancies)")}
+        if "details_at" not in columns:
+            conn.exec_driver_sql("ALTER TABLE vacancies ADD COLUMN details_at VARCHAR(40)")
+        if "title_at" not in columns:
+            conn.exec_driver_sql("ALTER TABLE vacancies ADD COLUMN title_at VARCHAR(40)")
