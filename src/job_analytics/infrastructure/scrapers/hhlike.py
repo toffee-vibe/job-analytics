@@ -253,6 +253,9 @@ class Source:
             except Exception:
                 time.sleep(0.3)  # пауза важна и при ошибке, иначе ловим 403/429 пачкой
                 continue
+            if "account/captcha" in detail or "Подтвердите, что вы не робот" in detail:
+                self.last_error = "hh показал капчу на страницах вакансий"
+                break  # дальше долбить бессмысленно: получим только капчу
             dm = re.search(r'data-qa="vacancy-description"[^>]*>(.*?)</div>\s*</div>', detail, re.S)
             desc = strip_tags(dm.group(1)) if dm else ""
             it["description"] = desc[:4000]

@@ -144,11 +144,17 @@ class SqlAlchemyVacancyRepository:
         ]
         if not rows:
             return 0
-        statement = sqlite_insert(vacancies).values(rows).on_conflict_do_nothing(
-            index_elements=["collection_id", "url"])
+        saved = 0
+        # SQLite не любит тысячи параметров в одном запросе — пишем пачками
+        chunk = 400
         with self._engine.begin() as conn:
-            result = conn.execute(statement)
-            return int(result.rowcount or 0)
+            for start in range(0, len(rows), chunk):
+                statement = sqlite_insert(vacancies).values(
+                    rows[start:start + chunk]).on_conflict_do_nothing(
+                    index_elements=["collection_id", "url"])
+                result = conn.execute(statement)
+                saved += int(result.rowcount or 0)
+        return saved
 
     def by_collection(self, collection_id: int) -> list[Vacancy]:
         with self._engine.connect() as conn:
