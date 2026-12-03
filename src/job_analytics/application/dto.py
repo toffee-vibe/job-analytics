@@ -1,7 +1,7 @@
 """Транспортные модели для веба. Домен наружу не протекает."""
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass
 
 from ..domain.vacancies.analysis import Analysis
 from ..domain.vacancies.collection import Collection
@@ -19,6 +19,8 @@ class CollectionView:
     found: int
     created_at: str | None
     finished_at: str | None
+    sources: tuple[str, ...] = ()
+    regions: tuple[str, ...] = ()
 
     @classmethod
     def of(cls, collection: Collection, found: int) -> "CollectionView":
@@ -32,6 +34,8 @@ class CollectionView:
             found=found,
             created_at=collection.created_at.isoformat() if collection.created_at else None,
             finished_at=collection.finished_at.isoformat() if collection.finished_at else None,
+            sources=tuple(collection.sources),
+            regions=tuple(region.name for region in collection.regions),
         )
 
 

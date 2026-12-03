@@ -2,6 +2,7 @@
 
 Вакансии уже в базе, а курса для OTHER нет — определяем по региону.
 """
+import os
 import sqlite3
 
 REGION_CURRENCY = (
@@ -21,7 +22,7 @@ REGION_CURRENCY = (
 
 
 def main() -> None:
-    connection = sqlite3.connect("data/app.db")
+    connection = sqlite3.connect(os.environ.get("JOB_DB", "data/app.db"))
     updated = 0
     for needle, code in REGION_CURRENCY:
         cursor = connection.execute(

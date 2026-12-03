@@ -2,12 +2,13 @@
 
 Смотрим только ту часть, где есть описание: если текста нет, судить не о чем.
 """
+import os
 import sqlite3
 import sys
 
 
 def main(collection_id: int) -> None:
-    connection = sqlite3.connect("data/app.db")
+    connection = sqlite3.connect(os.environ.get("JOB_DB", "data/app.db"))
     query = connection.execute(
         "select query from collections where id=?", (collection_id,)).fetchone()
     if query is None:

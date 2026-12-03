@@ -20,11 +20,25 @@ jobs:
           enable-cache: true
       - name: install
         run: uv sync --extra dev
+      - name: lint
+        run: uv run ruff check src tests scripts
+      - name: compile
+        run: uv run python -m compileall -q src scripts
       - name: tests
         run: uv run pytest -q
-      - name: build wheel
+      - name: build
         run: uv build
-      - name: install wheel and import
+      - name: wheel works on its own
         run: |
-          uv pip install --force-reinstall --no-deps dist/*.whl
-          uv run python -c "import job_analytics; print(job_analytics.__version__)"
+          uv venv /tmp/wheel-venv --python ${{ matrix.python-version }}
+          uv pip install --python /tmp/wheel-venv/bin/python dist/*.whl
+          /tmp/wheel-venv/bin/python - <<'PY'
+          import importlib.metadata as md
+          import job_analytics
+          from job_analytics.presentation.api.app import create_app
+          from job_analytics.presentation.ui.app import register_ui
+          from job_analytics.__main__ import build_app
+          assert create_app().title == "job-analytics"
+          assert md.version("job-analytics") == job_analytics.__version__, "версии разошлись"
+          print("wheel ok", job_analytics.__version__)
+          PY

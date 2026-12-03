@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "job-analytics"
-version = "0.3.0"
+dynamic = ["version"]
 description = "Сбор вакансий с job-бордов и аналитика рынка: зарплаты, навыки, компании"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -37,8 +37,20 @@ dev = ["pytest>=8.0", "pytest-asyncio>=0.24"]
 [project.scripts]
 job-analytics = "job_analytics.__main__:main"
 
+[tool.hatch.version]
+path = "src/job_analytics/__init__.py"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/job_analytics"]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["/scripts/probe_*", "/*.out", "/docs/*.png"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E9", "F"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

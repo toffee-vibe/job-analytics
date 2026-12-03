@@ -1,4 +1,3 @@
-import json
 import re
 import time
 import urllib.parse
@@ -149,7 +148,6 @@ class Source:
     def _by_dates(self, base, seen, items, max_pages, budget, on_progress=None):
         """Режет запрос по датам публикации: текст и фильтры те же, окна не
         пересекаются. Нужно, когда даже разрез по профессии больше 2000."""
-        cap = max_pages * 20
         declared = self._count(base) or 0
         used = 0
         window = max(1, declared // 1500) if declared else 1

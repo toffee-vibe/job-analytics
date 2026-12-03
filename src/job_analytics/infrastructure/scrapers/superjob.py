@@ -2,7 +2,7 @@ import re
 import time
 import urllib.parse
 
-from .common import EMAIL_RE, finalize, fetch, parse_salary, strip_tags
+from .common import finalize, fetch, parse_salary, strip_tags
 
 NAME = "superjob.ru"
 BASE = "https://russia.superjob.ru"

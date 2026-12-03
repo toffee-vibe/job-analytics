@@ -23,7 +23,15 @@ def make_engine(path: str = "data/app.db") -> Engine:
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA journal_mode=WAL")
         cursor.execute("PRAGMA synchronous=NORMAL")
+        cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()
+        # встроенный lower() в SQLite сворачивает только латиницу: «АНАЛИТИК»
+        # иначе не находится по «аналитик»
+        dbapi_connection.create_function(
+            "py_casefold", 1,
+            lambda value: value.casefold() if isinstance(value, str) else value,
+            deterministic=True,
+        )
 
     metadata.create_all(engine)
     _migrate(engine)

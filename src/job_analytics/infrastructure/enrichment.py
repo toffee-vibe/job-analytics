@@ -14,7 +14,6 @@ import time
 import structlog
 
 from ..domain.vacancies.skill_lexicon import extract_skills
-from ..infrastructure.persistence.sqlalchemy.repository import SqlAlchemyVacancyRepository
 
 log = structlog.get_logger("job_analytics.enrich")
 
@@ -23,8 +22,10 @@ REQUEST_PAUSE = 1.2
 
 
 class EnrichmentWorker:
-    def __init__(self, vacancies: SqlAlchemyVacancyRepository, pause: float = REQUEST_PAUSE) -> None:
+    def __init__(self, vacancies, collections=None,  # noqa: ANN001
+                 pause: float = REQUEST_PAUSE) -> None:
         self._vacancies = vacancies
+        self._collections = collections
         self._pause = pause
 
     @staticmethod
@@ -119,8 +120,7 @@ class EnrichmentWorker:
         while True:
             try:
                 # не мешаем сбору: два потока запросов к hh ловят капчу быстрее
-                has_running = getattr(self._vacancies, "has_running", None)
-                if has_running is not None and has_running():
+                if self._collections is not None and self._collections.has_running():
                     time.sleep(60)
                     continue
                 if not self.run_once():

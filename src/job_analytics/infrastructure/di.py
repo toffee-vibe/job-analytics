@@ -93,8 +93,9 @@ class ApplicationProvider(Provider):
         return SOURCES
 
     @provide
-    def enrichment(self, vacancies: VacancyRepository) -> EnrichmentWorker:
-        return EnrichmentWorker(vacancies)
+    def enrichment(self, vacancies: VacancyRepository,
+                   collections: CollectionRepository) -> EnrichmentWorker:
+        return EnrichmentWorker(vacancies, collections)
 
     @provide
     def collect(self, collections: CollectionRepository, vacancies: VacancyRepository,

@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import traceback
 from datetime import datetime, timedelta, timezone
-from typing import Callable
 
 from ..domain.vacancies.collection import InvalidTransition
 from ..domain.vacancies.vacancy import Vacancy

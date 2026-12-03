@@ -2,16 +2,20 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import datetime
 from typing import Iterable
 
 from sqlalchemy import Engine, and_, delete, func, insert, or_, select, update
+import structlog
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from ....domain.shared.money import Currency, Money, Period
 from ....domain.vacancies.collection import Collection, CollectionStatus, Region
 from ....domain.vacancies.vacancy import Company, Skills, Vacancy
 from .models import collections, settings, vacancies
+
+log = structlog.get_logger("job_analytics.repository")
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -60,7 +64,10 @@ class SqlAlchemyCollectionRepository:
 
     @staticmethod
     def _row_to_collection(row) -> Collection:  # noqa: ANN001
-        regions = json.loads(row.region or "[]")
+        try:
+            regions = json.loads(row.region or "[]")
+        except (ValueError, TypeError):
+            regions = []
         return Collection(
             id=row.id,
             query=row.query,
@@ -121,6 +128,14 @@ class SqlAlchemyCollectionRepository:
                 select(func.count()).select_from(vacancies)
                 .where(vacancies.c.collection_id == collection_id)).scalar_one()
 
+    def counts(self) -> dict[int, int]:
+        """Счётчики по всем сборам одним запросом вместо N+1."""
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                select(vacancies.c.collection_id, func.count())
+                .group_by(vacancies.c.collection_id)).all()
+        return {row[0]: row[1] for row in rows}
+
 
 class SqlAlchemySettingsRepository:
     """Пользовательские настройки: каналы Telegram и шаблон разбора."""
@@ -144,6 +159,7 @@ class SqlAlchemySettingsRepository:
 class SqlAlchemyVacancyRepository:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
+        self._facets_cache: tuple[float, dict] | None = None
 
     def save_many(self, collection_id: int, vacancies_iter: Iterable[Vacancy]) -> int:
         rows = [
@@ -158,15 +174,19 @@ class SqlAlchemyVacancyRepository:
         if not rows:
             return 0
         saved = 0
-        # SQLite не любит тысячи параметров в одном запросе — пишем пачками
+        # SQLite не любит тысячи параметров в одном запросе — пишем пачками.
+        # Каждая пачка в своей транзакции: одна плохая строка не отменяет всё.
         chunk = 400
-        with self._engine.begin() as conn:
-            for start in range(0, len(rows), chunk):
-                statement = sqlite_insert(vacancies).values(
-                    rows[start:start + chunk]).on_conflict_do_nothing(
-                    index_elements=["collection_id", "url"])
-                result = conn.execute(statement)
-                saved += int(result.rowcount or 0)
+        for start in range(0, len(rows), chunk):
+            try:
+                with self._engine.begin() as conn:
+                    statement = sqlite_insert(vacancies).values(
+                        rows[start:start + chunk]).on_conflict_do_nothing(
+                        index_elements=["collection_id", "url"])
+                    result = conn.execute(statement)
+                    saved += int(result.rowcount or 0)
+            except Exception:  # noqa: BLE001
+                log.warning("batch_insert_failed", offset=start, size=len(rows[start:start + chunk]))
         return saved
 
     def pending_details(self, limit: int = 200) -> list[tuple[int, str, str]]:
@@ -236,14 +256,24 @@ class SqlAlchemyVacancyRepository:
         return int(filled), int(total)
 
     @staticmethod
-    def _to_vacancy(row) -> Vacancy:  # noqa: ANN001
+    def _skills(raw: str | None) -> Skills:
+        """Битый JSON в колонке не должен ронять всю выдачу."""
+        try:
+            values = json.loads(raw or "[]")
+        except (ValueError, TypeError):
+            log.warning("broken_skills_json", raw=str(raw)[:80])
+            return Skills()
+        return Skills.parse(values if isinstance(values, list) else [])
+
+    @classmethod
+    def _to_vacancy(cls, row) -> Vacancy:  # noqa: ANN001
         return Vacancy(
             source=row.source, url=row.url, title=row.title,
             company=Company(row.company or ""),
             salary=Money(row.salary_min, row.salary_max,
                          Currency.parse(row.currency), Period.parse(row.period)),
             region=row.region, email=row.email, description=row.description or "",
-            skills=Skills.parse(json.loads(row.skills or "[]")),
+            skills=cls._skills(row.skills),
             published_at=_dt(row.published_at),
         )
 
@@ -254,31 +284,40 @@ class SqlAlchemyVacancyRepository:
                 .order_by(vacancies.c.id.desc())).all()
         return [self._to_vacancy(row) for row in rows]
 
+    @staticmethod
+    def _like(column, term: str):  # noqa: ANN001
+        """LIKE с экранированием % и _ и с учётом регистра кириллицы."""
+        escaped = (term.replace("\\", "\\\\")
+                   .replace("%", "\\%").replace("_", "\\_"))
+        return func.py_casefold(column).like(f"%{escaped.casefold()}%", escape="\\")
+
     def search(self, terms: tuple[str, ...], fields: tuple[str, ...],
-               limit: int = 50000) -> list[Vacancy]:
+               limit: int = 50000, offset: int = 0) -> list[Vacancy]:
         """Поиск по всему собранному корпусу, без привязки к сбору."""
+        if not terms:
+            return []  # пустой запрос — не повод читать весь корпус
         conditions = []
         for term in terms:
-            pattern = f"%{term}%"
             parts = []
             if "title" in fields:
-                parts.append(vacancies.c.title.ilike(pattern))
+                parts.append(self._like(vacancies.c.title, term))
             if "description" in fields:
-                parts.append(vacancies.c.description.ilike(pattern))
+                parts.append(self._like(vacancies.c.description, term))
             if "skills" in fields:
-                parts.append(vacancies.c.skills.ilike(pattern))
+                parts.append(self._like(vacancies.c.skills, term))
             if not parts:
-                parts.append(vacancies.c.title.ilike(pattern))
+                parts.append(self._like(vacancies.c.title, term))
             conditions.append(or_(*parts))
-        statement = select(vacancies)
-        if conditions:
-            statement = statement.where(and_(*conditions))
+        statement = select(vacancies).where(and_(*conditions)).order_by(vacancies.c.id.desc())
         with self._engine.connect() as conn:
-            rows = conn.execute(statement.limit(limit)).all()
+            rows = conn.execute(statement.limit(limit).offset(offset)).all()
         return [self._to_vacancy(row) for row in rows]
 
     def facets(self, limit: int = 300) -> dict:
-        """Значения для подсказок в фильтрах."""
+        """Значения для подсказок в фильтрах: считаем в SQL, кешируем на минуту."""
+        cached = self._facets_cache
+        if cached and time.monotonic() - cached[0] < 60:
+            return cached[1]
         with self._engine.connect() as conn:
             companies = conn.execute(
                 select(vacancies.c.company, func.count().label("n"))
@@ -286,17 +325,14 @@ class SqlAlchemyVacancyRepository:
                 .where(vacancies.c.company != "")
                 .group_by(vacancies.c.company).order_by(func.count().desc()).limit(limit)
             ).all()
-            skills = conn.execute(
-                select(vacancies.c.skills).where(vacancies.c.skills.is_not(None))
-                .limit(20000)
+            # json_each разбирает навыки в SQL: никаких произвольных срезов
+            skills = conn.exec_driver_sql(
+                "SELECT value AS skill, COUNT(*) AS n "
+                "FROM vacancies, json_each(vacancies.skills) "
+                "WHERE vacancies.skills IS NOT NULL AND json_valid(vacancies.skills) "
+                "GROUP BY value ORDER BY n DESC LIMIT ?", (limit,)
             ).all()
-        counter: dict[str, int] = {}
-        for (raw,) in skills:
-            try:
-                for name in json.loads(raw or "[]"):
-                    counter[name] = counter.get(name, 0) + 1
-            except ValueError:
-                continue
-        top = sorted(counter.items(), key=lambda pair: pair[1], reverse=True)[:limit]
-        return {"companies": [row.company for row in companies],
-                "skills": [name for name, _ in top]}
+        data = {"companies": [row.company for row in companies],
+                "skills": [row.skill for row in skills]}
+        self._facets_cache = (time.monotonic(), data)
+        return data

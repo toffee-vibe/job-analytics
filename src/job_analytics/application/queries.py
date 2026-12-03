@@ -21,8 +21,9 @@ class ListCollectionsHandler:
     collections: CollectionRepository
 
     def __call__(self, _: ListCollections) -> list[CollectionView]:
+        counts = self.collections.counts()
         return [
-            CollectionView.of(c, self.collections.count_vacancies(c.id or 0))
+            CollectionView.of(c, counts.get(c.id or 0, 0))
             for c in self.collections.all()
         ]
 
@@ -37,7 +38,13 @@ class SearchQuery:
 
 
 def search_terms(text: str) -> tuple[str, ...]:
-    return tuple(word for word in text.lower().split() if len(word) > 2)
+    """Слова запроса. Короткие тоже важны: «go», «c#», «1с» иначе теряются."""
+    terms = []
+    for word in (text or "").split():
+        cleaned = word.strip(" ,.;:!?()[]{}<>\"'")
+        if cleaned and any(char.isalnum() for char in cleaned):
+            terms.append(cleaned)
+    return tuple(dict.fromkeys(terms))
 
 
 @dataclass(slots=True)
@@ -57,6 +64,8 @@ class SearchLinksQuery:
     text: str = ""
     fields: tuple[str, ...] = ("title", "description", "skills")
     filters: AnalysisFilters = AnalysisFilters()
+    limit: int = 300
+    offset: int = 0
 
 
 @dataclass(slots=True)
@@ -65,7 +74,8 @@ class SearchLinksHandler:
     rates: RateProvider
 
     def __call__(self, query: SearchLinksQuery) -> list[VacancyView]:
-        rows = self.vacancies.search(search_terms(query.text), query.fields)
+        rows = self.vacancies.search(search_terms(query.text), query.fields,
+                                     limit=query.limit, offset=query.offset)
         rows = [v.with_rub_salary(self.rates) for v in rows]
         rows = [v for v in rows if query.filters.matches(v)]
         return [VacancyView.of(v) for v in rows]

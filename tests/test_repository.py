@@ -81,3 +81,50 @@ def test_duplicates_merged_in_analysis_but_kept_in_links(collections, vacancies,
     links = CollectionLinksHandler(collections, vacancies, rates)(
         CollectionLinksQuery(sample.id, AnalysisFilters()))
     assert len(links) == 2
+
+
+def test_search_is_case_insensitive_for_cyrillic(collections, vacancies, sample):
+    vacancies.save_many(sample.id, [
+        Vacancy(source="hh.ru", url="https://hh/1", title="АНАЛИТИК данных"),
+        Vacancy(source="hh.ru", url="https://hh/2", title="Python-разработчик"),
+    ])
+    assert [v.title for v in vacancies.search(("аналитик",), ("title",))] == ["АНАЛИТИК данных"]
+    assert [v.title for v in vacancies.search(("АНАЛИТИК",), ("title",))] == ["АНАЛИТИК данных"]
+
+
+def test_search_empty_terms_returns_nothing(collections, vacancies, sample):
+    vacancies.save_many(sample.id, [
+        Vacancy(source="hh.ru", url="https://hh/3", title="Python")])
+    assert vacancies.search((), ("title",)) == []
+
+
+def test_search_escapes_like_wildcards(collections, vacancies, sample):
+    vacancies.save_many(sample.id, [
+        Vacancy(source="hh.ru", url="https://hh/4", title="Python 100% удалёнка"),
+        Vacancy(source="hh.ru", url="https://hh/5", title="Python-разработчик"),
+    ])
+    assert len(vacancies.search(("%",), ("title",))) == 1
+
+
+def test_broken_skills_json_does_not_break_search(engine, collections, vacancies, sample):
+    vacancies.save_many(sample.id, [
+        Vacancy(source="hh.ru", url="https://hh/6", title="Python")])
+    with engine.begin() as conn:
+        conn.exec_driver_sql("UPDATE vacancies SET skills='не json'")
+    rows = vacancies.search(("python",), ("title",))
+    assert len(rows) == 1 and rows[0].skills.as_list() == []
+
+
+def test_fail_stale_marks_running(collections, sample):
+    running = collections.add(Collection(query="go", sources=("hh",)))
+    running.start()
+    collections.save(running)
+    failed = collections.add(Collection(query="java", sources=("hh",)))
+    failed.start()
+    failed.fail("уже упал")
+    collections.save(failed)
+
+    assert collections.fail_stale("перезапуск") == 1
+    assert collections.get(running.id).status.value == "failed"
+    assert collections.get(failed.id).error == "уже упал"
+

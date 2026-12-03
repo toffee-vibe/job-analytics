@@ -1,4 +1,3 @@
-import json
 import urllib.parse
 
 from .common import fetch_json, finalize, strip_tags

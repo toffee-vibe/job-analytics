@@ -6,12 +6,15 @@
 """
 from __future__ import annotations
 
+import math
+import time
 from urllib.parse import urlencode
 
 from fastapi import Request
 from nicegui import ui
 
 from ...application.bus import CommandBus, QueryBus
+from ...application.ports import CollectionRepository
 from ...application.commands import (
     DeleteCollection,
     StartCollection,
@@ -61,9 +64,15 @@ def as_int(value) -> int | None:  # noqa: ANN001
     if value in (None, ""):
         return None
     try:
-        return int(float(value))
+        number = float(value)
     except (TypeError, ValueError):
         return None
+    if not math.isfinite(number):
+        return None
+    return int(number)
+
+
+_auto_collect_guard: dict[str, float] = {}
 
 
 def build_url(state: dict, **changes) -> str:
@@ -114,9 +123,15 @@ def register_ui(app, container) -> None:  # noqa: ANN001
         def make_url(**changes) -> str:
             return build_url(state, **changes)
 
+        salary_from = as_int(state["salary_from"])
+        salary_to = as_int(state["salary_to"])
+        bounds_broken = (salary_from is not None and salary_to is not None
+                         and salary_from > salary_to)
+        if bounds_broken:
+            salary_from, salary_to = None, None
         filters = AnalysisFilters(
-            salary_from=as_int(state["salary_from"]),
-            salary_to=as_int(state["salary_to"]),
+            salary_from=salary_from,
+            salary_to=salary_to,
             only_with_salary=state["only_salary"],
             skills=tuple(state["skills"]),
             excluded_skills=tuple(state["no_skills"]),
@@ -136,6 +151,9 @@ def register_ui(app, container) -> None:  # noqa: ANN001
                         link.classes("bg-white/20 text-white")
 
         with ui.column().classes("w-full max-w-6xl mx-auto gap-4 p-4"):
+            if bounds_broken:
+                ui.label("Зарплата «от» больше, чем «до» — фильтр сброшен") \
+                    .classes("text-negative text-sm")
             if state["tab"] == "collect":
                 _collect_panel(container, queries, commands, q, make_url)
             elif state["tab"] == "settings":
@@ -169,9 +187,22 @@ def register_ui(app, container) -> None:  # noqa: ANN001
                                 .props("flat dense color=negative")
                     if item.progress:
                         ui.label(item.progress).classes("text-xs opacity-60")
+                    if item.error:
+                        with ui.row().classes("items-center gap-3"):
+                            ui.label(item.error[:300]).classes("text-xs text-negative")
+                            ui.button("Повторить", on_click=lambda i=item: _retry(i)) \
+                                .props("flat dense")
+                
 
         def _remove(collection_id: int) -> None:
             commands().dispatch(DeleteCollection(collection_id))
+            collection_list.refresh()
+
+        def _retry(item) -> None:  # noqa: ANN001
+            commands().dispatch(StartCollection(
+                query=item.query, sources=tuple(item.sources), regions=(),
+                salary_from=None, exclude_no_salary=False))
+            ui.notify("Сбор перезапущен", type="positive")
             collection_list.refresh()
 
         with ui.card().classes("w-full"):
@@ -187,8 +218,11 @@ def register_ui(app, container) -> None:  # noqa: ANN001
                 value=[s["key"] for s in catalog]).props("use-chips outlined").classes("w-full")
 
             def start() -> None:
-                if not query.value:
+                if not (query.value or "").strip():
                     ui.notify("Нужен текстовый запрос", type="warning")
+                    return
+                if not sources.value:
+                    ui.notify("Выберите хотя бы одну площадку", type="warning")
                     return
                 commands().dispatch(StartCollection(
                     query=query.value.strip(),
@@ -285,17 +319,23 @@ def register_ui(app, container) -> None:  # noqa: ANN001
             ui.button("Применить", on_click=apply).props("color=primary")
 
         if as_links:
-            rows = queries().dispatch(SearchLinksQuery(text=q, fields=inside, filters=filters))
+            rows = queries().dispatch(SearchLinksQuery(text=q, fields=inside, filters=filters,
+                                                       limit=300))
+            if len(rows) >= 300:
+                ui.label("показаны первые 300 — сузьте запрос или фильтры") \
+                    .classes("text-sm text-orange")
             ui.label(f"{len(rows)} вакансий").classes("text-sm opacity-60")
             ui.table(
                 columns=[{"name": "title", "label": "Вакансия", "field": "title", "align": "left"},
                          {"name": "date", "label": "Опубликована", "field": "date", "align": "left"},
                          {"name": "salary", "label": "Зарплата", "field": "salary", "align": "left"},
                          {"name": "company", "label": "Компания", "field": "company", "align": "left"},
+                         {"name": "email", "label": "Почта", "field": "email", "align": "left"},
                          {"name": "url", "label": "Ссылка", "field": "url", "align": "left"}],
                 rows=[{"title": v.title, "date": v.published_at or "—",
                        "salary": money(v.salary_min or v.salary_max),
-                       "company": v.company or "—", "url": v.url} for v in rows],
+                       "company": v.company or "—", "email": v.email or "—",
+                       "url": v.url} for v in rows],
                 pagination=25,
             ).classes("w-full").props("dense")
             return
@@ -341,15 +381,33 @@ def register_ui(app, container) -> None:  # noqa: ANN001
                                            show_value=False).classes("flex-1")
                         ui.label(str(item["count"])).classes("w-12 text-right")
 
+    _auto_started: dict[str, float] = {}
+
     def _auto_collect(container, queries, commands, q) -> None:  # noqa: ANN001
-        """Пришли по ссылке на анализ, а таких данных нет — запускаем сбор."""
+        """Пришли по ссылке, а данных нет — запускаем сбор.
+
+        Защита от побочных эффектов: только осмысленный запрос, только если
+        ничего не собирается, и не чаще раза в 10 минут на запрос.
+        """
+        normalized = (q or "").strip().casefold()
+        if len(normalized) < 3:
+            return
+        last = _auto_collect_guard.get(normalized, 0.0)
+        if time.monotonic() - last < 600:
+            return
+        collections = container.get(CollectionRepository)
         try:
+            if collections.has_running():
+                ui.notify("Сбор уже идёт — дождитесь окончания", type="info")
+                return
             existing = queries().dispatch(ListCollections())
         except Exception:  # noqa: BLE001
             return
-        if any(collection.query == q for collection in existing):
+        if any(collection.query.strip().casefold() == normalized for collection in existing):
             return
+        _auto_collect_guard[normalized] = time.monotonic()
         sources = tuple(item["key"] for item in container.get(list[dict]))
         commands().dispatch(StartCollection(
-            query=q, sources=sources, regions=(), salary_from=None, exclude_no_salary=False))
+            query=q.strip(), sources=sources, regions=(), salary_from=None,
+            exclude_no_salary=False))
         ui.notify(f"Данных по «{q}» нет — запустил сбор", type="info")

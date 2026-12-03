@@ -1,5 +1,4 @@
 import html as htmllib
-import json
 import re
 import time
 
@@ -60,18 +59,47 @@ def strip_tags_lines(s):
     return "\n".join(line for line in lines if line)
 
 
+CURRENCY_MARKERS = (
+    (("сум", "so'm", "so‘m", "soʻm", "uzs"), "UZS"),
+    (("тенге", "тг", "₸", "kzt"), "KZT"),
+    (("сом", "kgs"), "KGS"),
+    (("лари", "₾", "gel"), "GEL"),
+    (("драм", "֏", "amd"), "AMD"),
+    (("манат", "₼", "azn"), "AZN"),
+    (("грн", "₴", "uah"), "UAH"),
+    (("бел. руб", "byn"), "BYN"),
+    (("дин", "rsd"), "RSD"),
+    (("₺", "лир", "try", "tl"), "TRY"),
+    (("$", "usd", "долл"), "USD"),
+    (("€", "eur", "евро"), "EUR"),
+)
+
+# для местных валют суммы в разы больше: 18 млн сум — нормальная зарплата
+CURRENCY_CEILING = {"UZS": 500_000_000, "KZT": 100_000_000, "KGS": 50_000_000,
+                    "AMD": 50_000_000, "AZN": 10_000_000, "GEL": 10_000_000}
+
+
+def detect_currency(text):
+    lowered = text.lower()
+    for markers, code in CURRENCY_MARKERS:
+        if any(marker in lowered for marker in markers):
+            return code
+    return "RUB"
+
+
 def parse_salary(text):
-    """'от 150 000 до 250 000 ₽' -> (150000, 250000, 'RUB')"""
+    """'от 150 000 до 250 000 руб.' -> (150000, 250000, 'RUB')."""
     if not text:
         return None, None, None
     t = htmllib.unescape(text).replace("\xa0", " ").replace("\u2009", " ").replace("\u202f", " ")
+    cur = detect_currency(t)
+    ceiling = CURRENCY_CEILING.get(cur, 10_000_000)
     nums = [int(n.replace(" ", "")) for n in re.findall(r"\d[\d ]{2,}", t)]
     # 1900–2100 — это годы, а не зарплаты; слишком большие числа тоже мусор
-    nums = [n for n in nums if 1000 <= n <= 10_000_000 and not 1900 <= n <= 2100]
+    nums = [n for n in nums if 1000 <= n <= ceiling and not 1900 <= n <= 2100]
     if not nums:
         return None, None, None
     lo = hi = None
-    has_from = bool(re.search(r"\bот\b", t, re.I))
     has_to = bool(re.search(r"\bдо\b", t, re.I))
     if len(nums) >= 2:
         lo, hi = nums[0], nums[1]  # «150 000 – 250 000» без «от/до» — тоже вилка
@@ -81,11 +109,6 @@ def parse_salary(text):
         lo = nums[0]
     if lo and hi and hi < lo:
         lo, hi = hi, lo
-    cur = "RUB"
-    if "$" in t or "usd" in t.lower():
-        cur = "USD"
-    elif "€" in t or "eur" in t.lower():
-        cur = "EUR"
     # почасовые и дневные ставки не сравнимы с месячными окладами — считаем,
     # что зарплата не указана, иначе статистика уезжает
     if re.search(r"(/|за|в)\s*(час|день|смену)", t, re.I):

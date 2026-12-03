@@ -1,4 +1,3 @@
-import json
 
 from .common import fetch_json, finalize, strip_tags
 

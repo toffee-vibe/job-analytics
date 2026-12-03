@@ -6,7 +6,8 @@ from dataclasses import asdict
 
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter, FastAPI, HTTPException, Query
-from pydantic import BaseModel, Field
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, field_validator
 
 from ...application.bus import CommandBus, QueryBus
 from ...application.commands import (
@@ -23,6 +24,8 @@ from ...application.queries import (
     SearchQuery,
     TelegramSettingsQuery,
 )
+from ... import __version__
+from ...domain.errors import DomainError
 from ...domain.vacancies.collection import Region
 from ...domain.vacancies.filters import AnalysisFilters
 
@@ -44,6 +47,22 @@ class StartCollectionRequest(BaseModel):
     regions: list[RegionModel] = Field(default_factory=list)
     salary_from: int | None = Field(default=None, ge=0)
     exclude_no_salary: bool = False
+
+    @field_validator("query")
+    @classmethod
+    def _query_not_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("запрос не может быть пустым")
+        return cleaned
+
+    @field_validator("sources")
+    @classmethod
+    def _unique_sources(cls, value: list[str]) -> list[str]:
+        unique = list(dict.fromkeys(value))
+        if not unique:
+            raise ValueError("выберите хотя бы одну площадку")
+        return unique
 
 
 def build_filters(
@@ -67,7 +86,11 @@ def build_filters(
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="job-analytics", version="0.3.0")
+    app = FastAPI(title="job-analytics", version=__version__)
+
+    @app.exception_handler(DomainError)
+    async def domain_error_handler(_request, exc: DomainError):  # noqa: ANN001
+        return JSONResponse(status_code=422, content={"detail": str(exc)})
     api = APIRouter(prefix="/api")
 
     @api.get("/sources")
@@ -184,10 +207,14 @@ def create_app() -> FastAPI:
         no_skill: list[str] = Query(default_factory=list),
         company: list[str] = Query(default_factory=list),
         no_company: list[str] = Query(default_factory=list),
+        limit: int = 1000,
+        offset: int = 0,
     ) -> list[dict]:
         filters = build_filters(salary_from, salary_to, only_with_salary, only_with_email, "",
                                 skill, no_skill, company, no_company)
-        rows = bus.dispatch(SearchLinksQuery(text=q, fields=tuple(inside), filters=filters))
+        rows = bus.dispatch(SearchLinksQuery(text=q, fields=tuple(inside), filters=filters,
+                                             limit=max(1, min(limit, 5000)),
+                                             offset=max(offset, 0)))
         return [asdict(v) for v in rows]
 
     @api.get("/facets")

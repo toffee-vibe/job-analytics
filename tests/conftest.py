@@ -23,7 +23,9 @@ def rates():
 
 @pytest.fixture
 def engine(tmp_path):
-    return make_engine(str(tmp_path / "test.db"))
+    engine = make_engine(str(tmp_path / "test.db"))
+    yield engine
+    engine.dispose()
 
 
 @pytest.fixture
