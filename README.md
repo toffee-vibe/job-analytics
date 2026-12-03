@@ -1,5 +1,7 @@
 # job-analytics
 
+> **Дисклеймер.** Проект полностью сделан при помощи вайбкодинга (это не агентский кодинг).
+
 Собирает вакансии с job-бордов и показывает рынок: зарплаты, навыки, компании.
 
 [![ci](https://github.com/toffee-vibe/job-analytics/actions/workflows/ci.yml/badge.svg)](https://github.com/toffee-vibe/job-analytics/actions/workflows/ci.yml)
