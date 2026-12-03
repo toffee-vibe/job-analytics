@@ -53,7 +53,11 @@ class SearchAnalysisHandler:
     rates: RateProvider
 
     def __call__(self, query: SearchQuery) -> AnalysisView:
-        rows = self.vacancies.search(search_terms(query.text), query.fields)
+        rows = self.vacancies.search(
+            search_terms(query.text), query.fields,
+            skills=query.filters.skills, excluded_skills=query.filters.excluded_skills,
+            companies=query.filters.companies,
+            excluded_companies=query.filters.excluded_companies)
         rows = [v.with_rub_salary(self.rates) for v in rows]
         unique, merged = deduplicate(rows)
         filtered = [v for v in unique if query.filters.matches(v)]
@@ -78,7 +82,11 @@ class SearchLinksHandler:
 
     def __call__(self, query: SearchLinksQuery) -> list[VacancyView]:
         # фильтруем до пагинации: иначе «первые 300» могут не содержать совпадений
-        rows = self.vacancies.search(search_terms(query.text), query.fields)
+        rows = self.vacancies.search(
+            search_terms(query.text), query.fields,
+            skills=query.filters.skills, excluded_skills=query.filters.excluded_skills,
+            companies=query.filters.companies,
+            excluded_companies=query.filters.excluded_companies)
         rows = [v.with_rub_salary(self.rates) for v in rows]
         rows = [v for v in rows if query.filters.matches(v)]
         start = max(query.offset, 0)

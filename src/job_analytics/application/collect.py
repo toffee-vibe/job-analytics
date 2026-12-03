@@ -95,16 +95,26 @@ class CollectVacancies:
                 collection.report(f"{source.name}: +{added}, всего {self._collections.count_vacancies(collection_id)}")
                 self._collections.save(collection)
         except Exception:
-            collection.fail(traceback.format_exc(limit=3))
-            self._collections.save(collection)
+            try:
+                collection.fail(traceback.format_exc(limit=3))
+                self._collections.save(collection)
+            except Exception:  # noqa: BLE001
+                pass
             return
 
-        total = self._collections.count_vacancies(collection_id)
-        if errors and total == 0:
-            collection.fail("; ".join(errors))
-        else:
-            collection.finish("; ".join(errors) or None)
-        self._collections.save(collection)
+        try:
+            total = self._collections.count_vacancies(collection_id)
+            if errors and total == 0:
+                collection.fail("; ".join(errors))
+            else:
+                collection.finish("; ".join(errors) or None)
+        except Exception:  # noqa: BLE001 — сбор не должен остаться в running
+            collection.fail(traceback.format_exc(limit=3))
+        finally:
+            try:
+                self._collections.save(collection)
+            except Exception:  # noqa: BLE001
+                pass
 
     def _progress(self, collection, source: JobSource, note: str) -> None:
         collection.report(f"{source.name}: {note}")

@@ -100,15 +100,17 @@ class SqlAlchemyCollectionRepository:
         return result
 
     def delete(self, collection_id: int) -> bool:
+        """Удаляет сбор и его вакансии. Идущий сбор удалять нельзя."""
         with self._engine.begin() as conn:
-            status = conn.execute(
-                select(collections.c.status).where(collections.c.id == collection_id)).scalar()
-            if status == CollectionStatus.RUNNING.value:
-                # удаление на ходу оставило бы «осиротевшие» вакансии
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+            result = conn.execute(
+                delete(collections)
+                .where(collections.c.id == collection_id)
+                .where(collections.c.status != CollectionStatus.RUNNING.value))
+            if not result.rowcount:
                 return False
             conn.execute(delete(vacancies).where(vacancies.c.collection_id == collection_id))
-            result = conn.execute(delete(collections).where(collections.c.id == collection_id))
-            return bool(result.rowcount)
+            return True
 
     def has_running(self) -> bool:
         with self._engine.connect() as conn:
@@ -190,18 +192,32 @@ class SqlAlchemyVacancyRepository:
                         index_elements=["collection_id", "url"])
                     result = conn.execute(statement)
                     saved += int(result.rowcount or 0)
-            except Exception:  # noqa: BLE001
-                log.warning("batch_insert_failed", offset=start, size=len(rows[start:start + chunk]))
+            except Exception as exc:  # noqa: BLE001
+                log.warning("batch_insert_failed", offset=start, size=len(rows[start:start + chunk]),
+                            error=str(exc)[:120])
+                # повторяем по одной строке: теряется только битая, а не весь чанк
+                for row in rows[start:start + chunk]:
+                    try:
+                        with self._engine.begin() as conn:
+                            statement = sqlite_insert(vacancies).values(row) \
+                                .on_conflict_do_nothing(index_elements=["collection_id", "url"])
+                            saved += int(conn.execute(statement).rowcount or 0)
+                    except Exception as row_exc:  # noqa: BLE001
+                        log.warning("row_insert_failed", url=str(row.get("url"))[:80],
+                                    error=str(row_exc)[:120])
         return saved
 
     def pending_details(self, limit: int = 200) -> list[tuple[int, str, str]]:
-        """Вакансии без навыков: их надо догрузить со страницы."""
+        """Вакансии без деталей. Порядок — от старых к новым и от менее
+        «проблемных»: иначе одни и те же битые строки блокируют очередь."""
         with self._engine.connect() as conn:
             rows = conn.execute(
                 select(vacancies.c.id, vacancies.c.url, vacancies.c.title)
                 .where(vacancies.c.details_at.is_(None))
                 .where(vacancies.c.source == "hh.ru")
-                .order_by(vacancies.c.id.desc())
+                .where(func.coalesce(vacancies.c.details_attempts, 0) < 3)
+                .order_by(func.coalesce(vacancies.c.details_attempts, 0),
+                          vacancies.c.id.asc())
                 .limit(limit)
             ).all()
         return [(row.id, row.url, row.title) for row in rows]
@@ -235,10 +251,15 @@ class SqlAlchemyVacancyRepository:
             conn.execute(update(vacancies).where(vacancies.c.id == vacancy_id).values(**values))
 
     def mark_attempt(self, vacancy_id: int, error: str) -> None:
-        """Фиксируем неудачную попытку, чтобы строка не блокировала очередь."""
+        """Считаем попытки: после третьей строка покидает очередь, а не висит вечно."""
         with self._engine.begin() as conn:
-            conn.execute(update(vacancies).where(vacancies.c.id == vacancy_id)
-                         .values(details_error=error[:200]))
+            attempts = conn.execute(
+                select(func.coalesce(vacancies.c.details_attempts, 0))
+                .where(vacancies.c.id == vacancy_id)).scalar_one() + 1
+            values = {"details_error": error[:200], "details_attempts": attempts}
+            if attempts >= 3:
+                values["details_at"] = datetime.now().isoformat(timespec="seconds")
+            conn.execute(update(vacancies).where(vacancies.c.id == vacancy_id).values(**values))
 
     def save_details(self, vacancy_id: int, description: str, skills: list[str],
                      published_at: str | None, email: str | None) -> None:
@@ -246,6 +267,7 @@ class SqlAlchemyVacancyRepository:
             "description": description[:4000],
             "skills": json.dumps(skills, ensure_ascii=False),
             "details_at": datetime.now().isoformat(timespec="seconds"),
+            "details_error": None,
         }
         if published_at:
             values["published_at"] = published_at
@@ -303,11 +325,26 @@ class SqlAlchemyVacancyRepository:
         return func.py_casefold(column).like(f"%{escaped.casefold()}%", escape="\\")
 
     def search(self, terms: tuple[str, ...], fields: tuple[str, ...],
-               limit: int = 50000, offset: int = 0) -> list[Vacancy]:
-        """Поиск по всему собранному корпусу, без привязки к сбору."""
+               limit: int = 50000, offset: int = 0, skills: tuple[str, ...] = (),
+               excluded_skills: tuple[str, ...] = (),
+               companies: tuple[str, ...] = (),
+               excluded_companies: tuple[str, ...] = ()) -> list[Vacancy]:
+        """Поиск по всему собранному корпусу, без привязки к сбору.
+
+        Навыки и компании фильтруются в SQL: иначе на каждый запрос в память
+        поднимался весь корпус вместе с описаниями.
+        """
         if not terms:
             return []  # пустой запрос — не повод читать весь корпус
         conditions = []
+        for skill in skills:
+            conditions.append(self._like(vacancies.c.skills, skill))
+        for skill in excluded_skills:
+            conditions.append(~self._like(vacancies.c.skills, skill))
+        for company in companies:
+            conditions.append(self._like(vacancies.c.company, company))
+        for company in excluded_companies:
+            conditions.append(~self._like(vacancies.c.company, company))
         for term in terms:
             parts = []
             if "title" in fields:

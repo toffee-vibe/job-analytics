@@ -1,12 +1,47 @@
 """Движок SQLAlchemy и подготовка схемы."""
 from __future__ import annotations
 
+import fcntl
 import os
+from contextlib import contextmanager
 
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.pool import QueuePool
 
 from .models import metadata
+
+# Колонки, появившиеся после первых версий: старые базы надо довести до схемы.
+# Без них сбор молча писал бы «готов» с нулём вакансий.
+MIGRATIONS = (
+    ("vacancies", "details_at", "ALTER TABLE vacancies ADD COLUMN details_at VARCHAR(40)"),
+    ("vacancies", "title_at", "ALTER TABLE vacancies ADD COLUMN title_at VARCHAR(40)"),
+    ("vacancies", "details_error", "ALTER TABLE vacancies ADD COLUMN details_error VARCHAR(200)"),
+    ("vacancies", "details_attempts",
+     "ALTER TABLE vacancies ADD COLUMN details_attempts INTEGER DEFAULT 0"),
+    ("vacancies", "period", "ALTER TABLE vacancies ADD COLUMN period VARCHAR(10)"),
+    ("collections", "region", "ALTER TABLE collections ADD COLUMN region TEXT"),
+)
+
+INDEXES = (
+    "CREATE INDEX IF NOT EXISTS idx_vac_details ON vacancies(details_at, source)",
+    "CREATE INDEX IF NOT EXISTS idx_vac_title_at ON vacancies(title_at)",
+    "CREATE INDEX IF NOT EXISTS idx_vac_company ON vacancies(company)",
+    "CREATE INDEX IF NOT EXISTS idx_vac_stream ON vacancies(collection_id, id DESC)",
+)
+
+
+@contextmanager
+def _locked(path: str):
+    """Один инициализатор схемы за раз: create_all не атомарен между процессами."""
+    lock_path = path + ".lock"
+    os.makedirs(os.path.dirname(lock_path) or ".", exist_ok=True)
+    handle = open(lock_path, "w")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+    finally:
+        fcntl.flock(handle, fcntl.LOCK_UN)
+        handle.close()
 
 
 def make_engine(path: str = "data/app.db") -> Engine:
@@ -33,18 +68,25 @@ def make_engine(path: str = "data/app.db") -> Engine:
             deterministic=True,
         )
 
-    metadata.create_all(engine)
-    _migrate(engine)
+    with _locked(path):
+        metadata.create_all(engine)
+        _migrate(engine)
     return engine
 
 
+def _columns(conn, table: str) -> set[str]:  # noqa: ANN001
+    return {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})")}
+
+
 def _migrate(engine: Engine) -> None:
-    """Доводим старую базу до текущей схемы: SQLite не умеет ADD COLUMN IF NOT EXISTS."""
+    """Доводим старую базу до текущей схемы. Идемпотентно и под блокировкой."""
     with engine.begin() as conn:
-        columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(vacancies)")}
-        if "details_at" not in columns:
-            conn.exec_driver_sql("ALTER TABLE vacancies ADD COLUMN details_at VARCHAR(40)")
-        if "title_at" not in columns:
-            conn.exec_driver_sql("ALTER TABLE vacancies ADD COLUMN title_at VARCHAR(40)")
-        if "details_error" not in columns:
-            conn.exec_driver_sql("ALTER TABLE vacancies ADD COLUMN details_error VARCHAR(200)")
+        cache: dict[str, set[str]] = {}
+        for table, column, statement in MIGRATIONS:
+            if table not in cache:
+                cache[table] = _columns(conn, table)
+            if column not in cache[table]:
+                conn.exec_driver_sql(statement)
+                cache[table].add(column)
+        for statement in INDEXES:
+            conn.exec_driver_sql(statement)

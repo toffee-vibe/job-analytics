@@ -22,10 +22,30 @@ from .presentation.api.app import create_app
 from .presentation.ui.app import register_ui
 
 
+def _single_instance(database: str) -> "object | None":
+    """Один процесс на базу: иначе fail_stale гасит чужие живые сборы."""
+    import fcntl
+
+    path = database + ".instance"
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    handle = open(path, "w")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        return None
+    return handle
+
+
 def build_app():
     """Собирает приложение целиком: контейнеры, фон, API и интерфейс."""
     log = setup_logging(os.environ.get("LOG_LEVEL", "INFO"))
     database = os.environ.get("JOB_DB", "data/app.db")
+    instance_lock = _single_instance(database)
+    if instance_lock is None:
+        log.error("already_running", database=database,
+                  hint="другой экземпляр уже работает с этой базой")
+        raise SystemExit(1)
     providers = (SettingsProvider(database), StorageProvider(), ApplicationProvider())
     # FastAPI работает в async-режиме, NiceGUI — синхронными вызовами;
     # поэтому контейнеров два, провайдеры одни и те же.

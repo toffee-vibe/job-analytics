@@ -128,3 +128,16 @@ def test_fail_stale_marks_running(collections, sample):
     assert collections.get(running.id).status.value == "failed"
     assert collections.get(failed.id).error == "уже упал"
 
+
+
+def test_pending_details_gives_up_after_three_attempts(collections, vacancies, sample):
+    rows = [Vacancy(source="hh.ru", url=f"https://hh/{i}", title=f"Python {i}")
+            for i in range(5)]
+    vacancies.save_many(sample.id, rows)
+    first_ids = [row_id for row_id, _url, _title in vacancies.pending_details(2)]
+    for row_id in first_ids:
+        for _ in range(3):
+            vacancies.mark_attempt(row_id, "пустой разбор")
+    remaining = [row_id for row_id, _url, _title in vacancies.pending_details(10)]
+    assert set(first_ids).isdisjoint(remaining)
+
