@@ -18,8 +18,10 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           enable-cache: true
+      - name: lockfile is up to date
+        run: uv lock --check
       - name: install
-        run: uv sync --extra dev
+        run: uv sync --locked --extra dev
       - name: lint
         run: uv run ruff check src tests scripts
       - name: compile
@@ -36,9 +38,25 @@ jobs:
           import importlib.metadata as md
           import job_analytics
           from job_analytics.presentation.api.app import create_app
-          from job_analytics.presentation.ui.app import register_ui
           from job_analytics.__main__ import build_app
           assert create_app().title == "job-analytics"
           assert md.version("job-analytics") == job_analytics.__version__, "версии разошлись"
           print("wheel ok", job_analytics.__version__)
           PY
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - name: install
+        run: uv sync --locked --extra dev
+      - name: import and migrate
+        run: |
+          uv run python -c "from job_analytics.infrastructure.persistence.sqlalchemy.engine import make_engine; e = make_engine('ci.db'); print('migrations ok')"
+      - name: tests
+        run: uv run pytest -q

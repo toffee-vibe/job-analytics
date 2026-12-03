@@ -66,20 +66,21 @@ def test_queries(collections, vacancies, sample, rates):
     assert len(links) == 1 and "hh.ru" in links[0].url
 
 
-def test_duplicates_merged_in_analysis_but_kept_in_links(collections, vacancies, sample, rates):
-    vacancies.save_many(sample.id, [
+def test_duplicates_merged_in_analysis_but_kept_in_links(collections, vacancies, rates):
+    collection = collections.add(Collection(query="python", sources=("hh",)))
+    vacancies.save_many(collection.id, [
         Vacancy(source="hh.ru", url="https://hh.ru/vacancy/10", title="Python",
                 company=Company("Сбер"), skills=Skills.parse(["Python"])),
         Vacancy(source="zarplata.ru", url="https://zarplata.ru/vacancy/10", title="Python",
                 company=Company("сбер"), skills=Skills.parse(["Docker"])),
     ])
     analysis = CollectionAnalysisHandler(collections, vacancies, rates)(
-        CollectionAnalysisQuery(sample.id, AnalysisFilters()))
+        CollectionAnalysisQuery(collection.id, AnalysisFilters()))
     assert analysis.count == 1 and analysis.duplicates == 1
     assert {s["name"] for s in analysis.skills} == {"Python", "Docker"}
 
     links = CollectionLinksHandler(collections, vacancies, rates)(
-        CollectionLinksQuery(sample.id, AnalysisFilters()))
+        CollectionLinksQuery(collection.id, AnalysisFilters()))
     assert len(links) == 2
 
 

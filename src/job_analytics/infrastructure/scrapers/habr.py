@@ -19,9 +19,9 @@ def search(query, salary_from=None, exclude_no_salary=False, region=None,
             if not items:
                 raise RuntimeError("%s недоступен: %s" % (NAME, e)) from e
             break
-        cards = h.split('<div class="vacancy-card"')[1:]
-        if not cards:
-            cards = h.split('<div class="vacancy-card ')[1:]
+        # на одной странице два варианта класса: «vacancy-card» и
+        # «vacancy-card vacancy-card--bp». Раньше второй терялся целиком.
+        cards = re.split(r'<div class="vacancy-card\b', h)[1:]
         if not cards:
             break
         before = len(items)

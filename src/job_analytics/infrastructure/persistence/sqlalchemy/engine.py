@@ -1,9 +1,13 @@
 """Движок SQLAlchemy и подготовка схемы."""
 from __future__ import annotations
 
-import fcntl
 import os
 from contextlib import contextmanager
+
+try:  # на Windows flock недоступен: схему инициализируем без блокировки
+    import fcntl
+except ImportError:  # pragma: no cover
+    fcntl = None  # type: ignore[assignment]
 
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.pool import QueuePool
@@ -37,10 +41,12 @@ def _locked(path: str):
     os.makedirs(os.path.dirname(lock_path) or ".", exist_ok=True)
     handle = open(lock_path, "w")
     try:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+        if fcntl is not None:
+            fcntl.flock(handle, fcntl.LOCK_EX)
         yield
     finally:
-        fcntl.flock(handle, fcntl.LOCK_UN)
+        if fcntl is not None:
+            fcntl.flock(handle, fcntl.LOCK_UN)
         handle.close()
 
 

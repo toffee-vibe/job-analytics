@@ -56,6 +56,7 @@ class VacancyView:
     region: str | None
     skills: list[str]
     published_at: str | None
+    period: str = "month"
 
     @classmethod
     def of(cls, vacancy: Vacancy) -> "VacancyView":
@@ -64,6 +65,7 @@ class VacancyView:
             company=vacancy.company.name,
             salary_min=vacancy.salary.min, salary_max=vacancy.salary.max,
             currency=vacancy.salary.currency.value, email=vacancy.email,
+            period=vacancy.salary.period.value,
             region=vacancy.region, skills=vacancy.skills.as_list(),
             published_at=vacancy.published_at.date().isoformat() if vacancy.published_at else None,
         )

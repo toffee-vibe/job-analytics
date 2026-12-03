@@ -324,6 +324,12 @@ class SqlAlchemyVacancyRepository:
                    .replace("%", "\\%").replace("_", "\\_"))
         return func.py_casefold(column).like(f"%{escaped.casefold()}%", escape="\\")
 
+    @staticmethod
+    def _skill_like(column, skill: str):  # noqa: ANN001
+        escaped = (skill.replace("\\", "\\\\")
+                   .replace("%", "\\%").replace("_", "\\_"))
+        return func.py_casefold(column).like(f'%"{escaped.casefold()}"%', escape="\\")
+
     def search(self, terms: tuple[str, ...], fields: tuple[str, ...],
                limit: int = 50000, offset: int = 0, skills: tuple[str, ...] = (),
                excluded_skills: tuple[str, ...] = (),
@@ -337,10 +343,11 @@ class SqlAlchemyVacancyRepository:
         if not terms:
             return []  # пустой запрос — не повод читать весь корпус
         conditions = []
+        # навык ищем вместе с кавычками JSON: «"Java"» не совпадёт с «"JavaScript"»
         for skill in skills:
-            conditions.append(self._like(vacancies.c.skills, skill))
+            conditions.append(self._skill_like(vacancies.c.skills, skill))
         for skill in excluded_skills:
-            conditions.append(~self._like(vacancies.c.skills, skill))
+            conditions.append(~self._skill_like(vacancies.c.skills, skill))
         for company in companies:
             conditions.append(self._like(vacancies.c.company, company))
         for company in excluded_companies:

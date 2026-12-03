@@ -174,7 +174,8 @@ class Source:
             start_day = cursor - timedelta(days=window)
             window_base = dict(base)
             window_base["date_from"] = self._fmt_day(start_day)
-            window_base["date_to"] = self._fmt_day(cursor)
+            # hh включает обе границы: иначе пограничный день качается дважды
+            window_base["date_to"] = self._fmt_day(cursor - timedelta(days=1))
             u, window_total, got = self._pages(window_base, seen, items, max_pages,
                                                budget - used)
             used += u

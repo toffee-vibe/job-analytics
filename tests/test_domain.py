@@ -321,3 +321,46 @@ def test_from_raw_survives_bad_types():
     assert vacancy.title == "123"
     assert vacancy.skills.as_list() == ["Python", "SQL"]
 
+
+
+def test_quantiles_include_p10_p90_mean():
+    summary = SalarySummary.from_values([100, 200, 300, 400, 500])
+    assert summary.p10 == 140   # линейная интерполяция
+    assert summary.p90 == 460
+    assert summary.mean == 300
+
+
+def test_currency_conversion_reaches_statistics(collections, vacancies, rates):
+    from job_analytics.application.queries import (
+        CollectionAnalysisHandler, CollectionAnalysisQuery,
+    )
+    from job_analytics.domain.shared.money import Currency
+
+    collection = collections.add(Collection(query="python", sources=("hh",)))
+    vacancies.save_many(collection.id, [
+        Vacancy(source="hh.ru", url="https://hh/1", title="Python",
+                salary=Money(18_000_000, 20_000_000, Currency.UZS)),
+        Vacancy(source="hh.ru", url="https://hh/2", title="Python",
+                salary=Money(150_000, 200_000)),
+    ])
+    view = CollectionAnalysisHandler(collections, vacancies, rates)(
+        CollectionAnalysisQuery(collection.id, AnalysisFilters()))
+    # узбекская вилка ~133 тыс. рублей (середина), рублёвая 150-200 тыс.
+    assert view.salary["min"] == 133_000
+    assert view.salary["max"] == 175_000
+
+
+def test_links_filter_applies_before_pagination(collections, vacancies, rates):
+    from job_analytics.application.queries import SearchLinksHandler, SearchLinksQuery
+
+    collection = collections.add(Collection(query="python", sources=("hh",)))
+    vacancies.save_many(collection.id, [
+        Vacancy(source="hh.ru", url=f"https://hh/{i}", title=f"Python {i}",
+                company=Company("Acme" if i < 4 else "Rare"))
+        for i in range(5)
+    ])
+    handler = SearchLinksHandler(vacancies, rates)
+    only_rare = handler(SearchLinksQuery(text="python", limit=1,
+                                         filters=AnalysisFilters(companies=("Rare",))))
+    assert len(only_rare) == 1 and only_rare[0].company == "Rare"
+

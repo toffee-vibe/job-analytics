@@ -24,7 +24,10 @@ from .presentation.ui.app import register_ui
 
 def _single_instance(database: str) -> "object | None":
     """Один процесс на базу: иначе fail_stale гасит чужие живые сборы."""
-    import fcntl
+    try:
+        import fcntl
+    except ImportError:  # Windows: блокировку не ставим
+        return object()
 
     path = database + ".instance"
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)

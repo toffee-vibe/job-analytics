@@ -22,16 +22,20 @@ BASE = "https://himalayas.app/jobs/api"
 def search(query, salary_from=None, exclude_no_salary=False, region=None,
            on_progress=None, max_pages=1, detail_limit=0):
     jobs = []
-    for offset in (0, 100, 200):
+    offset = 0
+    for _ in range(10):  # API режет страницу до 20 вакансий, offset — в вакансиях
         url = BASE + "?" + urllib.parse.urlencode({"limit": 100, "offset": offset})
         try:
             data = fetch_json(url)
-        except Exception:
+        except Exception as exc:  # noqa: BLE001
+            if not jobs:
+                raise RuntimeError("%s недоступен: %s" % (NAME, exc)) from exc
             break
         page = data.get("jobs") or []
         if not page:
             break
         jobs.extend(page)
+        offset += len(page)
     words = [w.lower() for w in query.split() if len(w) > 2]
     items = []
     for j in jobs:

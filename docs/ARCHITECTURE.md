@@ -34,7 +34,7 @@ presentation (FastAPI, NiceGUI) → infrastructure (SQLAlchemy, парсеры, 
 ## Инфраструктура
 
 - `persistence/sqlalchemy` — метаданные таблиц и репозитории на Core: весь SQL здесь.
-- `scrapers` — 16 адаптеров; транспорт httpx, разбор HTML через selectolax (lexbor).
+- `scrapers` — 18 адаптеров; транспорт httpx, разбор HTML через selectolax (lexbor).
 - `di.py` — провайдеры dishka: движок, репозитории, шины, каталог площадок.
 - `runner.py` — фоновые потоки для сбора.
 - `logging_setup.py` — structlog в JSON.
@@ -42,8 +42,8 @@ presentation (FastAPI, NiceGUI) → infrastructure (SQLAlchemy, парсеры, 
 ## Доставка
 
 - `presentation/api` — FastAPI: Pydantic-валидация входа, `FromDishka` для зависимостей.
-- `presentation/ui` — NiceGUI: три вкладки (Сбор, Анализ, Ссылки), те же шины,
-  синхронный контейнер dishka.
+- `presentation/ui` — NiceGUI: четыре вкладки (Сбор, Анализ, Ссылки, Настройки),
+  те же шины, синхронный контейнер dishka.
 
 Контейнеров два: async для FastAPI и sync для NiceGUI — провайдеры одни и те же.
 

@@ -121,14 +121,24 @@ def parse_salary(text):
     nums = [n for n in nums if 1000 <= n <= ceiling and not 1900 <= n <= 2100]
     if not nums:
         return None, None, None
+    # «до вычета налогов» — это не верхняя граница
+    cleaned = re.sub(r"до\s+(вычета|налогообложения|налог\w*|3\s*лет|\d+\s*лет)",
+                     " ", t, flags=re.I)
+    anchors = list(re.finditer(r"(?P<word>от|до)?\s*(?P<number>\d[\d\s]{2,})", cleaned,
+                               re.IGNORECASE))
     lo = hi = None
-    has_to = bool(re.search(r"\bдо\b", t, re.I))
     if len(nums) >= 2:
         lo, hi = nums[0], nums[1]  # «150 000 – 250 000» без «от/до» — тоже вилка
-    elif has_to:
-        hi = nums[0]
-    else:
-        lo = nums[0]
+    elif nums:
+        prefix = ""
+        for match in anchors:
+            if int(match.group("number").replace(" ", "")) == nums[0]:
+                prefix = (match.group("word") or "").lower()
+                break
+        if prefix == "до":
+            hi = nums[0]
+        else:
+            lo = nums[0]
     if lo and hi and hi < lo:
         lo, hi = hi, lo
     # почасовые и дневные ставки не сравнимы с месячными окладами — считаем,

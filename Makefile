@@ -15,4 +15,5 @@ test:
 	uv run pytest -q
 
 lint:
-	uv run python -m compileall -q src
+	uv run ruff check src tests scripts
+	uv run python -m compileall -q src scripts

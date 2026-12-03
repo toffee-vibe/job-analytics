@@ -155,8 +155,12 @@ class Vacancy:
         richer = other if (self.salary.is_empty and not other.salary.is_empty) else self
         # зарплата выбирается детерминированно: иначе медиана зависит от порядка строк
         candidates = [s for s in (self.salary, other.salary) if not s.is_empty]
-        salary = max(candidates, key=lambda money: (money.max or money.min or 0)) \
-            if candidates else Money()
+
+        def rank(money: Money) -> tuple[int, float]:
+            known = 1 if money.currency is Currency.RUB else 0
+            return known, money.monthly.midpoint or 0
+
+        salary = max(candidates, key=rank) if candidates else Money()
         return Vacancy(
             source=richer.source,
             url=richer.url,
@@ -217,8 +221,8 @@ class Vacancy:
                 title=str(raw.get("title") or "").strip(),
                 company=Company.parse(str(raw.get("company") or "")),
                 salary=cls._money(raw),
-                region=(raw.get("region") or None),
-                email=(raw.get("email") or None),
+                region=cls._text(raw.get("region")),
+                email=cls._text(raw.get("email")),
                 description=str(raw.get("description") or "")[:4000],
                 skills=Skills.parse(cls._skills(raw.get("skills"))),
                 published_at=cls._date(raw.get("published_at")),
@@ -227,7 +231,13 @@ class Vacancy:
             return None
 
     @staticmethod
+    def _text(value) -> str | None:  # noqa: ANN001
+        return value.strip() if isinstance(value, str) and value.strip() else None
+
+    @staticmethod
     def _skills(raw) -> list[str]:  # noqa: ANN001
         if isinstance(raw, str):
             return [part.strip() for part in raw.split(",") if part.strip()]
-        return list(raw or ())
+        if isinstance(raw, (list, tuple, set)):
+            return [str(item) for item in raw]
+        return []

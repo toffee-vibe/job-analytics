@@ -42,8 +42,31 @@ FIELDS = (("title", "название"), ("description", "описание"), ("
 ALL_FIELDS = tuple(key for key, _ in FIELDS)
 
 
-def money(value) -> str:  # noqa: ANN001
-    return "—" if value is None else f"{round(value):,}".replace(",", " ") + " ₽"
+PERIOD_SUFFIX = {"month": "₽/мес", "year": "₽/год", "hour": "₽/час", "day": "₽/день"}
+CURRENCY_MARK = {"USD": "$", "EUR": "€", "UZS": "сум", "KZT": "₸", "TRY": "₺",
+                 "RSD": "RSD", "GEL": "₾", "BYN": "Br", "OTHER": ""}
+
+
+def _number(value) -> str:  # noqa: ANN001
+    return f"{round(value):,}".replace(",", " ")
+
+
+def money(value, period: str = "month") -> str:  # noqa: ANN001
+    if value is None:
+        return "—"
+    return _number(value) + " " + PERIOD_SUFFIX.get(period, "₽")
+
+
+def salary_text(item) -> str:  # noqa: ANN001
+    """Вилка с валютой и периодом: «100 000 – 150 000 ₽/мес»."""
+    low, high = item.salary_min, item.salary_max
+    if low is None and high is None:
+        return "—"
+    mark = CURRENCY_MARK.get(item.currency, item.currency)
+    suffix = PERIOD_SUFFIX.get(item.period, "") if item.currency == "RUB" else mark
+    if low is not None and high is not None and low != high:
+        return f"{_number(low)} – {_number(high)} {suffix}".strip()
+    return f"{_number(low if low is not None else high)} {suffix}".strip()
 
 
 def region_options() -> dict[str, str]:
@@ -109,10 +132,12 @@ def register_ui(app, container) -> None:  # noqa: ANN001
     @ui.page("/", title="job-analytics", language="ru")
     def index_page(request: Request) -> None:
         params = request.query_params
+        requested_tab = params.get("tab", "analysis")
         state = {
-            "tab": params.get("tab", "analysis"),
-            "q": (params.get("q") or "").strip(),
-            "inside": list(params.getlist("in")) or list(ALL_FIELDS),
+            "tab": requested_tab if requested_tab in dict(TABS) else "analysis",
+            "q": (params.get("q") or "").strip()[:200],
+            "inside": [field for field in params.getlist("in") if field in ALL_FIELDS]
+                      or list(ALL_FIELDS),
             "salary_from": params.get("salary_from") or "",
             "salary_to": params.get("salary_to") or "",
             "only_salary": params.get("only_salary") == "1",
@@ -131,6 +156,7 @@ def register_ui(app, container) -> None:  # noqa: ANN001
                          and salary_from > salary_to)
         if bounds_broken:
             salary_from, salary_to = None, None
+            state["salary_from"] = state["salary_to"] = ""
         filters = AnalysisFilters(
             salary_from=salary_from,
             salary_to=salary_to,
@@ -352,19 +378,26 @@ def register_ui(app, container) -> None:  # noqa: ANN001
                 ui.label("показаны первые 300 — сузьте запрос или фильтры") \
                     .classes("text-sm text-orange")
             ui.label(f"{len(rows)} вакансий").classes("text-sm opacity-60")
-            ui.table(
+            table = ui.table(
                 columns=[{"name": "title", "label": "Вакансия", "field": "title", "align": "left"},
                          {"name": "date", "label": "Опубликована", "field": "date", "align": "left"},
                          {"name": "salary", "label": "Зарплата", "field": "salary", "align": "left"},
                          {"name": "company", "label": "Компания", "field": "company", "align": "left"},
+                         {"name": "source", "label": "Источник", "field": "source", "align": "left"},
                          {"name": "email", "label": "Почта", "field": "email", "align": "left"},
                          {"name": "url", "label": "Ссылка", "field": "url", "align": "left"}],
                 rows=[{"title": v.title, "date": v.published_at or "—",
-                       "salary": money(v.salary_min or v.salary_max),
-                       "company": v.company or "—", "email": v.email or "—",
-                       "url": v.url} for v in rows],
+                       "salary": salary_text(v),
+                       "company": v.company or "—", "source": v.source,
+                       "email": v.email or "—", "url": v.url} for v in rows],
                 pagination=25,
-            ).classes("w-full").props("dense")
+            )
+            table.classes("w-full")
+            table.props("dense")
+            table.add_slot("body-cell-url",
+                           '<q-td :props="props">'
+                           '<a :href="props.value" target="_blank" rel="noopener noreferrer">'
+                           "открыть</a></q-td>")
             return
 
         if not q:
@@ -373,7 +406,15 @@ def register_ui(app, container) -> None:  # noqa: ANN001
             return
         view = queries().dispatch(SearchQuery(text=q, fields=inside, filters=filters))
         if not view.count:
-            _auto_collect(container, queries, commands, q)
+            # «нет данных» проверяем без фильтров: иначе пустая выборка из-за
+            # навыка или зарплаты запускала бы полный сбор по всем площадкам
+            bare = queries().dispatch(SearchQuery(text=q, fields=inside))
+            if not bare.count:
+                _auto_collect(container, queries, commands, q)
+            else:
+                ui.label("Под фильтры ничего не подошло — ослабьте условия") \
+                    .classes("text-sm opacity-70")
+                return
 
         with ui.row().classes("gap-4"):
             for label, value in (("минимум", view.salary["min"]), ("медиана", view.salary["median"]),

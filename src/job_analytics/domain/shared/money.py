@@ -26,7 +26,9 @@ class Currency(str, Enum):
     OTHER = "OTHER"  # не распознали: в рублёвую статистику не идёт
 
     @classmethod
-    def parse(cls, value: str | None) -> "Currency":
+    def parse(cls, value) -> "Currency":  # noqa: ANN001
+        if isinstance(value, cls):
+            return value
         if not value:
             return cls.RUB
         try:
@@ -49,7 +51,9 @@ class Period(str, Enum):
     UNKNOWN = "unknown"
 
     @classmethod
-    def parse(cls, value: str | None) -> "Period":
+    def parse(cls, value) -> "Period":  # noqa: ANN001
+        if isinstance(value, cls):
+            return value
         if not value:
             return cls.MONTH
         try:

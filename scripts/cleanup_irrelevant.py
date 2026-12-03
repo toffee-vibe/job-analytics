@@ -1,20 +1,25 @@
 """Удаляет из сбора вакансии, которые не относятся к запросу.
 
-Смотрим только ту часть, где есть описание: если текста нет, судить не о чем.
+Осторожно: при пустом/коротком запросе ничего не удаляет — иначе можно
+стереть весь сбор. Есть --dry-run.
 """
 import os
 import sqlite3
 import sys
 
+from job_analytics.application.queries import search_terms
 
-def main(collection_id: int) -> None:
+
+def main(collection_id: int, dry_run: bool = False) -> None:
     connection = sqlite3.connect(os.environ.get("JOB_DB", "data/app.db"))
-    query = connection.execute(
-        "select query from collections where id=?", (collection_id,)).fetchone()
-    if query is None:
+    row = connection.execute("select query from collections where id=?", (collection_id,)).fetchone()
+    if row is None:
         print("сбор", collection_id, "не найден")
         return
-    words = [w.lower() for w in query[0].split() if len(w) > 2]
+    words = search_terms(row[0])
+    if not words:
+        print("сбор", collection_id, ": пустой или слишком короткий запрос — чистить нечего")
+        return
     rows = connection.execute(
         "select id, title, skills, description from vacancies "
         "where collection_id=? and description is not null and description != ''",
@@ -22,13 +27,18 @@ def main(collection_id: int) -> None:
     junk = []
     for row_id, title, skills, description in rows:
         blob = (title + " " + (skills or "") + " " + description).lower()
-        if not any(word in blob for word in words):
+        if not any(word.casefold() in blob for word in words):
             junk.append(row_id)
+    if dry_run:
+        print("сбор", collection_id, ": было бы удалено", len(junk), "из", len(rows))
+        return
     connection.executemany("delete from vacancies where id=?", [(i,) for i in junk])
     connection.commit()
     print("сбор", collection_id, ": удалено", len(junk), "из", len(rows), "разобранных")
 
 
 if __name__ == "__main__":
-    for arg in sys.argv[1:]:
-        main(int(arg))
+    args = [arg for arg in sys.argv[1:] if not arg.startswith("-")]
+    dry = "--dry-run" in sys.argv
+    for arg in args:
+        main(int(arg), dry_run=dry)

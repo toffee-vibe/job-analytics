@@ -53,11 +53,9 @@ class SearchAnalysisHandler:
     rates: RateProvider
 
     def __call__(self, query: SearchQuery) -> AnalysisView:
-        rows = self.vacancies.search(
-            search_terms(query.text), query.fields,
-            skills=query.filters.skills, excluded_skills=query.filters.excluded_skills,
-            companies=query.filters.companies,
-            excluded_companies=query.filters.excluded_companies)
+        # в анализ навыки в SQL не пушим: фильтр до склейки теряет навыки и
+        # зарплату второй копии дубля
+        rows = self.vacancies.search(search_terms(query.text), query.fields)
         rows = [v.with_rub_salary(self.rates) for v in rows]
         unique, merged = deduplicate(rows)
         filtered = [v for v in unique if query.filters.matches(v)]
@@ -90,7 +88,8 @@ class SearchLinksHandler:
         rows = [v.with_rub_salary(self.rates) for v in rows]
         rows = [v for v in rows if query.filters.matches(v)]
         start = max(query.offset, 0)
-        return [VacancyView.of(v) for v in rows[start:start + query.limit]]
+        limit = max(0, min(query.limit, 5000))
+        return [VacancyView.of(v) for v in rows[start:start + limit]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,9 +141,17 @@ class CollectionAnalysisHandler:
             return None
         rows = [v.with_rub_salary(self.rates)
                 for v in self.vacancies.by_collection(query.collection_id)]
+        # порог из формы сбора — значение по умолчанию, если клиент не задал свой
+        filters = replace(
+            query.filters,
+            salary_from=(query.filters.salary_from if query.filters.salary_from is not None
+                         else collection.salary_from),
+            only_with_salary=(query.filters.only_with_salary
+                              or collection.exclude_no_salary),
+        )
         # сначала склейка, потом фильтры: у копий с разных площадок разные навыки
         unique, merged = deduplicate(rows)
-        filtered = [v for v in unique if query.filters.matches(v)]
+        filtered = [v for v in unique if filters.matches(v)]
         view = CollectionView.of(collection, self.collections.count_vacancies(query.collection_id))
         result = AnalysisView.of(Analysis.build(filtered, dedupe=False), view)
         result.duplicates = merged
@@ -171,9 +178,17 @@ class CollectionLinksHandler:
     rates: RateProvider
 
     def __call__(self, query: CollectionLinksQuery) -> list[VacancyView] | None:
-        if self.collections.get(query.collection_id) is None:
+        collection = self.collections.get(query.collection_id)
+        if collection is None:
             return None
         rows = [v.with_rub_salary(self.rates)
                 for v in self.vacancies.by_collection(query.collection_id)]
-        rows = [v for v in rows if query.filters.matches(v)]
+        filters = replace(
+            query.filters,
+            salary_from=(query.filters.salary_from if query.filters.salary_from is not None
+                         else collection.salary_from),
+            only_with_salary=(query.filters.only_with_salary
+                              or collection.exclude_no_salary),
+        )
+        rows = [v for v in rows if filters.matches(v)]
         return [VacancyView.of(v) for v in rows]
