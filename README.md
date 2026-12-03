@@ -94,7 +94,7 @@ weworkremotely.com, jobicy.com, arbeitnow.com, berlinstartupjobs.com.
 ## Тесты
 
 ```bash
-uv run pytest -q        # 91 тест
+uv run pytest -q        # 96 тестов
 ```
 
 ## Ограничения
