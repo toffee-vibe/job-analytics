@@ -27,22 +27,36 @@ def parse_cards(html: str) -> list[dict]:
             continue
         salary_node = card.css_first(".f-test-text-company-item-salary")
         company_node = card.css_first(".f-test-text-vacancy-item-company-name")
-        city_node = None
-        for span in card.css("span._3aLuv"):
-            text = span.text(strip=True)
-            if not text or len(text) > 40:
-                continue
-            lowered = text.lower()
-            if lowered.startswith("ищем кандидата") or "избранное" in lowered:
-                continue
-            city_node = span  # последний подходящий — это город
+        city = ""
+        metro = card.css_first(".f-test-text-metro-location")
+        if metro is not None:
+            # внутри блока текст склеен: «МоскваНародное ополчение»;
+            # город — самый длинный префикс этого текста среди вложенных спанов
+            whole = metro.text(strip=True) or ""
+            prefixes = [span.text(strip=True) for span in metro.css("span")]
+            prefixes = [text for text in prefixes
+                        if text and text != whole and whole.startswith(text)]
+            if prefixes:
+                city = max(prefixes, key=len)
+        if not city:
+            for span in card.css("span._3aLuv"):
+                text = span.text(strip=True)
+                if not text or len(text) > 40:
+                    continue
+                lowered = text.lower()
+                if lowered.startswith("ищем кандидата") or "избранное" in lowered:
+                    continue
+                if "станц" in lowered:
+                    continue
+                city = text
+                break
         salary_text = salary_node.text(strip=True) if salary_node else ""
         lo, hi, cur = parse_salary(salary_text)
         items.append({
             "source": NAME, "url": href, "title": title,
             "company": strip_tags(company_node.text()) if company_node else "",
             "salary_min": lo, "salary_max": hi, "currency": cur,
-            "region": city_node.text(strip=True) if city_node else None,
+            "region": city or None,
             "email": None, "description": "", "skills": [], "published_at": None,
         })
     return items
