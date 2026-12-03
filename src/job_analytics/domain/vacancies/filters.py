@@ -1,6 +1,7 @@
 """Фильтры анализа — тоже доменные объекты: они решают, что попадает в расчёт."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from ..errors import DomainError
@@ -40,7 +41,9 @@ class AnalysisFilters:
         if self.query:
             haystack = " ".join([vacancy.title, vacancy.company.name,
                                  " ".join(vacancy.skills.as_list())]).lower()
-            if self.query.lower() not in haystack:
+            # по границам слов: «java» не должно находить «javascript»
+            pattern = rf"(?<![\w+#]){re.escape(self.query.lower())}(?![\w+#])"
+            if not re.search(pattern, haystack, re.IGNORECASE):
                 return False
         # несколько навыков в «только с» — это «и»: вакансия должна содержать все
         if self.skills and not all(vacancy.has_skill(s) for s in self.skills):

@@ -6,7 +6,9 @@
 """
 from __future__ import annotations
 
+import json
 import math
+import re
 import time
 from urllib.parse import urlencode
 
@@ -104,7 +106,7 @@ def register_ui(app, container) -> None:  # noqa: ANN001
     def commands() -> CommandBus:
         return container.get(CommandBus)
 
-    @ui.page("/")
+    @ui.page("/", title="job-analytics", language="ru")
     def index_page(request: Request) -> None:
         params = request.query_params
         state = {
@@ -184,7 +186,7 @@ def register_ui(app, container) -> None:  # noqa: ANN001
                             ui.badge(item.status)
                             ui.label(f"{item.found} вакансий").classes("text-sm opacity-70")
                             ui.button(icon="delete", on_click=lambda i=item: _remove(i.id)) \
-                                .props("flat dense color=negative")
+                                .props("flat dense color=negative aria-label=Удалить сбор")
                     if item.progress:
                         ui.label(item.progress).classes("text-xs opacity-60")
                     if item.error:
@@ -195,13 +197,16 @@ def register_ui(app, container) -> None:  # noqa: ANN001
                 
 
         def _remove(collection_id: int) -> None:
-            commands().dispatch(DeleteCollection(collection_id))
+            if not commands().dispatch(DeleteCollection(collection_id)):
+                ui.notify("Идущий сбор удалить нельзя — дождитесь окончания",
+                          type="warning")
+                return
             collection_list.refresh()
 
         def _retry(item) -> None:  # noqa: ANN001
             commands().dispatch(StartCollection(
                 query=item.query, sources=tuple(item.sources), regions=(),
-                salary_from=None, exclude_no_salary=False))
+                salary_from=item.salary_from, exclude_no_salary=item.exclude_no_salary))
             ui.notify("Сбор перезапущен", type="positive")
             collection_list.refresh()
 
@@ -254,6 +259,24 @@ def register_ui(app, container) -> None:  # noqa: ANN001
                      '"skills": "(Python|Django|SQL)"}').classes("text-xs opacity-60 font-mono")
 
             def save() -> None:
+                raw = (template.value or "").strip()
+                if raw:
+                    try:
+                        parsed = json.loads(raw)
+                    except ValueError:
+                        ui.notify("Шаблон должен быть JSON", type="negative")
+                        return
+                    if not isinstance(parsed, dict):
+                        ui.notify("Шаблон должен быть объектом JSON", type="negative")
+                        return
+                    for key, pattern in parsed.items():
+                        if key in ("skills", "tags") or not isinstance(pattern, str):
+                            continue
+                        try:
+                            re.compile(pattern)
+                        except re.error as exc:
+                            ui.notify(f"Регулярка «{key}» битая: {exc}", type="negative")
+                            return
                 commands().dispatch(UpdateTelegramSettings(
                     channels=tuple(c.strip() for c in (channels.value or "").split(",") if c.strip()),
                     template=template.value or "",
@@ -303,6 +326,10 @@ def register_ui(app, container) -> None:  # noqa: ANN001
                     .props("use-chips outlined").classes("flex-1")
 
             def apply() -> None:
+                if not fields.value:
+                    ui.notify("Выберите, где искать: название, описание или навыки",
+                              type="warning")
+                    return
                 ui.navigate.to(make_url(
                     tab="links" if as_links else "analysis",
                     q=text.value or "",

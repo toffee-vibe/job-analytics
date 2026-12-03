@@ -46,8 +46,12 @@ def fetch_json(url, timeout=25):
 
 
 def strip_tags(s):
-    s = re.sub(r"<[^>]+>", " ", s or "")
-    return re.sub(r"\s+", " ", htmllib.unescape(s)).strip()
+    """Снимает теги. unescape до чистки: иначе escaped-теги остаются в тексте."""
+    text = htmllib.unescape(s or "")
+    if "<" in text and re.search(r"</?[a-z]", text):
+        text = htmllib.unescape(text)
+    text = re.sub(r"<[^>]+>", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def strip_tags_lines(s):
@@ -79,11 +83,24 @@ CURRENCY_CEILING = {"UZS": 500_000_000, "KZT": 100_000_000, "KGS": 50_000_000,
                     "AMD": 50_000_000, "AZN": 10_000_000, "GEL": 10_000_000}
 
 
+SYMBOLS = ("$", "€", "₸", "₾", "₼", "֏", "₴", "₺")
+FIRST_WORD = "a-zа-яё"
+
+
 def detect_currency(text):
+    """Валюта по целому слову или символу: «Сумма» — не сумы, «title» — не лиры."""
     lowered = text.lower()
     for markers, code in CURRENCY_MARKERS:
-        if any(marker in lowered for marker in markers):
-            return code
+        for marker in markers:
+            if marker in SYMBOLS:
+                if marker in lowered:
+                    return code
+                continue
+            # падежи: «в сумах», «тенге», «лиры» — но не «сумма»
+            pattern = (rf"(?<![{FIRST_WORD}]){re.escape(marker)}"
+                       rf"(?:ах|ам|ами|ов|ы|и|е|у)?(?![{FIRST_WORD}])")
+            if re.search(pattern, lowered):
+                return code
     return "RUB"
 
 
@@ -92,8 +109,13 @@ def parse_salary(text):
     if not text:
         return None, None, None
     t = htmllib.unescape(text).replace("\xa0", " ").replace("\u2009", " ").replace("\u202f", " ")
+    # 215К -> 215 000: множитель применяем ко всему числу, а не к последней цифре
+    t = re.sub(r"(\d[\d\s]*?)\s*[КкKk]\b",
+               lambda m: str(int(m.group(1).replace(" ", "")) * 1000), t)
     cur = detect_currency(t)
     ceiling = CURRENCY_CEILING.get(cur, 10_000_000)
+    # телефон вырезаем до разбора: иначе его цифры попадут в зарплату
+    t = re.sub(r"\+\d[\d\s\-()]{8,}", " ", t)
     nums = [int(n.replace(" ", "")) for n in re.findall(r"\d[\d ]{2,}", t)]
     # 1900–2100 — это годы, а не зарплаты; слишком большие числа тоже мусор
     nums = [n for n in nums if 1000 <= n <= ceiling and not 1900 <= n <= 2100]
@@ -185,9 +207,9 @@ def finalize(items, salary_from=None, exclude_no_salary=False, region_name=None)
         lo, hi = it.get("salary_min"), it.get("salary_max")
         if exclude_no_salary and not (lo or hi):
             continue
-        # вакансии без зарплаты не выбрасываем: фильтр «от» — это про нижнюю границу
-        if salary_from and (lo or hi) and max(lo or 0, hi or 0) < int(salary_from):
-            continue
+        # зарплатный порог здесь не применяем: числа ещё в разных валютах и
+        # периодах, сравнивать их с рублями нельзя. Это делает анализ после
+        # конвертации в рубли.
         if item_old(it):
             continue
         if region_name:

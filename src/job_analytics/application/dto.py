@@ -21,6 +21,8 @@ class CollectionView:
     finished_at: str | None
     sources: tuple[str, ...] = ()
     regions: tuple[str, ...] = ()
+    salary_from: int | None = None
+    exclude_no_salary: bool = False
 
     @classmethod
     def of(cls, collection: Collection, found: int) -> "CollectionView":
@@ -36,6 +38,8 @@ class CollectionView:
             finished_at=collection.finished_at.isoformat() if collection.finished_at else None,
             sources=tuple(collection.sources),
             regions=tuple(region.name for region in collection.regions),
+            salary_from=collection.salary_from,
+            exclude_no_salary=collection.exclude_no_salary,
         )
 
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..domain.vacancies.analysis import Analysis
+from ..domain.vacancies.analysis import Analysis, deduplicate
 from ..domain.vacancies.filters import AnalysisFilters
 from dataclasses import replace
 
@@ -55,8 +55,11 @@ class SearchAnalysisHandler:
     def __call__(self, query: SearchQuery) -> AnalysisView:
         rows = self.vacancies.search(search_terms(query.text), query.fields)
         rows = [v.with_rub_salary(self.rates) for v in rows]
-        rows = [v for v in rows if query.filters.matches(v)]
-        return AnalysisView.of(Analysis.build(rows))
+        unique, merged = deduplicate(rows)
+        filtered = [v for v in unique if query.filters.matches(v)]
+        view = AnalysisView.of(Analysis.build(filtered, dedupe=False))
+        view.duplicates = merged
+        return view
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,11 +77,12 @@ class SearchLinksHandler:
     rates: RateProvider
 
     def __call__(self, query: SearchLinksQuery) -> list[VacancyView]:
-        rows = self.vacancies.search(search_terms(query.text), query.fields,
-                                     limit=query.limit, offset=query.offset)
+        # фильтруем до пагинации: иначе «первые 300» могут не содержать совпадений
+        rows = self.vacancies.search(search_terms(query.text), query.fields)
         rows = [v.with_rub_salary(self.rates) for v in rows]
         rows = [v for v in rows if query.filters.matches(v)]
-        return [VacancyView.of(v) for v in rows]
+        start = max(query.offset, 0)
+        return [VacancyView.of(v) for v in rows[start:start + query.limit]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,9 +134,12 @@ class CollectionAnalysisHandler:
             return None
         rows = [v.with_rub_salary(self.rates)
                 for v in self.vacancies.by_collection(query.collection_id)]
-        rows = [v for v in rows if query.filters.matches(v)]
+        # сначала склейка, потом фильтры: у копий с разных площадок разные навыки
+        unique, merged = deduplicate(rows)
+        filtered = [v for v in unique if query.filters.matches(v)]
         view = CollectionView.of(collection, self.collections.count_vacancies(query.collection_id))
-        result = AnalysisView.of(Analysis.build(rows), view)
+        result = AnalysisView.of(Analysis.build(filtered, dedupe=False), view)
+        result.duplicates = merged
         # самопроверка: какая доля вакансий с текстом реально содержит запрос
         words = [w.lower() for w in collection.query.split() if len(w) > 2]
         described = [v for v in rows if v.description]

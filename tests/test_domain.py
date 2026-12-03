@@ -273,3 +273,51 @@ def test_regions():
     assert collection.areas == ["1"]
     assert collection.countries == {"RU"}
     assert collection.title == "python · Москва, Россия"
+
+
+def test_fits_uses_monthly_values():
+    yearly = Money(1_200_000, None, Currency.RUB, Period.YEAR)
+    assert yearly.monthly.min == 100_000
+    assert yearly.fits(90_000, 110_000)
+    assert not yearly.fits(150_000, None)
+    hourly = Money(1_000, None, Currency.RUB, Period.HOUR)
+    assert hourly.fits(150_000, 200_000)
+
+
+def test_query_filter_matches_whole_words():
+    vacancy = Vacancy(source="t", url="https://x/10", title="Frontend",
+                      company=Company("Acme"), skills=Skills.parse(["JavaScript"]))
+    assert AnalysisFilters(query="javascript").matches(vacancy)
+    assert not AnalysisFilters(query="java").matches(vacancy)
+
+
+def test_different_vacancies_are_not_merged():
+    first = Vacancy(source="hh", url="https://hh/1", title="DevOps Engineer",
+                    company=Company("Alabuga"), salary=Money(157_500, None))
+    second = Vacancy(source="hh", url="https://hh/2", title="DevOps Engineer",
+                     company=Company("Alabuga"), salary=Money(375_000, None))
+    analysis = Analysis.build([first, second])
+    assert len(analysis.vacancies) == 1
+    # зарплата выбирается детерминированно, независимо от порядка
+    assert Analysis.build([second, first]).salary.median == analysis.salary.median
+    assert analysis.salary.median == 375_000
+
+
+def test_posts_without_company_are_not_merged():
+    first = Vacancy(source="li", url="https://li/1", title="пост LinkedIn")
+    second = Vacancy(source="li", url="https://li/2", title="пост LinkedIn")
+    assert len(Analysis.build([first, second]).vacancies) == 2
+
+
+def test_skills_are_canonicalized():
+    skills = Skills.parse(["python", "PYTHON", "clickhouse", "ClickHouse", "pandas"])
+    assert skills.as_list() == ["Python", "ClickHouse", "Pandas"]
+
+
+def test_from_raw_survives_bad_types():
+    vacancy = Vacancy.from_raw({"source": "x", "url": "u", "title": 123,
+                                "skills": "Python, SQL"})
+    assert vacancy is not None
+    assert vacancy.title == "123"
+    assert vacancy.skills.as_list() == ["Python", "SQL"]
+

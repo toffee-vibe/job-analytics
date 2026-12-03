@@ -48,6 +48,7 @@ vacancies = Table(
     Column("published_at", String(40)),
     Column("details_at", String(40)),
     Column("title_at", String(40)),
+    Column("details_error", String(200)),
     UniqueConstraint("collection_id", "url", name="uq_vacancy_collection_url"),
     Index("idx_vac_collection", "collection_id"),
 )

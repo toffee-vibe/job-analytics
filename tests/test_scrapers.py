@@ -57,8 +57,9 @@ def test_finalize_dedupes_and_filters():
          "salary_max": None, "currency": "RUB", "region": "Москва"},
     ]
     assert len(finalize(rows)) == 2
-    # вакансии без зарплаты намеренно не выбрасываются: «от N» — про нижнюю границу
-    assert len(finalize(rows, salary_from=250_000)) == 1
+    # зарплатный порог здесь не применяется: числа ещё в разных валютах,
+    # сравнение с рублями делает анализ после конвертации
+    assert len(finalize(rows, salary_from=250_000)) == 2
     assert len(finalize(rows, exclude_no_salary=True)) == 1
 
 

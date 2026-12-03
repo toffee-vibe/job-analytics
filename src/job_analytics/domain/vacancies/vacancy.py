@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Iterable
 
 from ..shared.money import Currency, Money, Period
+from .skill_lexicon import canonical_skill
 
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 MAX_SKILL_LENGTH = 60
@@ -41,7 +42,7 @@ class Skills:
             if not isinstance(value, str) or not value.strip():
                 continue
             try:
-                result.append(Skill(value))
+                result.append(Skill(canonical_skill(value)))
             except ValueError:
                 continue
         seen: set[str] = set()
@@ -132,9 +133,13 @@ class Vacancy:
         разные вакансии, склеивать их нельзя.
         """
         title = " ".join(self.title.lower().split())
-        company = " ".join(self.company.name.lower().split())
+        company = " ".join((self.company.name if self.company else "").lower().split())
         city = " ".join((self.region or "").split(",")[0].lower().split())
-        return "|".join(part for part in (company, title, city) if part) or self.url
+        if not title or not company:
+            # без названия или компании склеивать нельзя: иначе все посты
+            # LinkedIn с заголовком «пост LinkedIn» станут одной вакансией
+            return self.url
+        return "|".join(part for part in (company, title, city) if part)
 
     def with_rub_salary(self, rates) -> "Vacancy":  # noqa: ANN001
         """Копия с зарплатой в рублях. Незнакомую валюту оставляем как есть."""
@@ -148,12 +153,16 @@ class Vacancy:
     def merge(self, other: "Vacancy") -> "Vacancy":
         """Склеивает дубль: навыки объединяются, остальное берётся где полнее."""
         richer = other if (self.salary.is_empty and not other.salary.is_empty) else self
+        # зарплата выбирается детерминированно: иначе медиана зависит от порядка строк
+        candidates = [s for s in (self.salary, other.salary) if not s.is_empty]
+        salary = max(candidates, key=lambda money: (money.max or money.min or 0)) \
+            if candidates else Money()
         return Vacancy(
             source=richer.source,
             url=richer.url,
             title=richer.title,
             company=richer.company if richer.company else (self.company or other.company),
-            salary=richer.salary if not richer.salary.is_empty else (self.salary if not self.salary.is_empty else other.salary),
+            salary=salary,
             region=richer.region or self.region or other.region,
             email=richer.email or self.email or other.email,
             description=max((self.description, other.description), key=len),
@@ -205,14 +214,20 @@ class Vacancy:
             return cls(
                 source=raw["source"],
                 url=raw["url"],
-                title=raw.get("title") or "",
-                company=Company.parse(raw.get("company")),
+                title=str(raw.get("title") or "").strip(),
+                company=Company.parse(str(raw.get("company") or "")),
                 salary=cls._money(raw),
                 region=(raw.get("region") or None),
                 email=(raw.get("email") or None),
-                description=(raw.get("description") or "")[:4000],
-                skills=Skills.parse(raw.get("skills")),
+                description=str(raw.get("description") or "")[:4000],
+                skills=Skills.parse(cls._skills(raw.get("skills"))),
                 published_at=cls._date(raw.get("published_at")),
             )
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, AttributeError):
             return None
+
+    @staticmethod
+    def _skills(raw) -> list[str]:  # noqa: ANN001
+        if isinstance(raw, str):
+            return [part.strip() for part in raw.split(",") if part.strip()]
+        return list(raw or ())

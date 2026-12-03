@@ -101,6 +101,11 @@ class SqlAlchemyCollectionRepository:
 
     def delete(self, collection_id: int) -> bool:
         with self._engine.begin() as conn:
+            status = conn.execute(
+                select(collections.c.status).where(collections.c.id == collection_id)).scalar()
+            if status == CollectionStatus.RUNNING.value:
+                # удаление на ходу оставило бы «осиротевшие» вакансии
+                return False
             conn.execute(delete(vacancies).where(vacancies.c.collection_id == collection_id))
             result = conn.execute(delete(collections).where(collections.c.id == collection_id))
             return bool(result.rowcount)
@@ -228,6 +233,12 @@ class SqlAlchemyVacancyRepository:
             values["skills"] = json.dumps(skills, ensure_ascii=False)
         with self._engine.begin() as conn:
             conn.execute(update(vacancies).where(vacancies.c.id == vacancy_id).values(**values))
+
+    def mark_attempt(self, vacancy_id: int, error: str) -> None:
+        """Фиксируем неудачную попытку, чтобы строка не блокировала очередь."""
+        with self._engine.begin() as conn:
+            conn.execute(update(vacancies).where(vacancies.c.id == vacancy_id)
+                         .values(details_error=error[:200]))
 
     def save_details(self, vacancy_id: int, description: str, skills: list[str],
                      published_at: str | None, email: str | None) -> None:

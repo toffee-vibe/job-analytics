@@ -109,6 +109,10 @@ class EnrichmentWorker:
                     continue
                 vacancy_id, _url, title = row
                 skills = parsed["tags"] or extract_skills(title + " " + parsed["description"])
+                if not parsed["description"] and not skills:
+                    # разметка не разобралась: не помечаем строку готовой
+                    self._vacancies.mark_attempt(vacancy_id, "пустой разбор страницы")
+                    continue
                 self._vacancies.save_details(
                     vacancy_id, parsed["description"], skills,
                     parsed["published_at"], parsed["email"])

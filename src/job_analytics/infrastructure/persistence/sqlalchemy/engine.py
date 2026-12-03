@@ -46,3 +46,5 @@ def _migrate(engine: Engine) -> None:
             conn.exec_driver_sql("ALTER TABLE vacancies ADD COLUMN details_at VARCHAR(40)")
         if "title_at" not in columns:
             conn.exec_driver_sql("ALTER TABLE vacancies ADD COLUMN title_at VARCHAR(40)")
+        if "details_error" not in columns:
+            conn.exec_driver_sql("ALTER TABLE vacancies ADD COLUMN details_error VARCHAR(200)")

@@ -126,8 +126,10 @@ class Money:
         if (minimum is not None or maximum is not None)                 and self.currency is not Currency.RUB:
             # валюта без курса: сравнивать её числа с рублями нельзя
             return False
-        low = self.min if self.min is not None else self.max
-        high = self.max if self.max is not None else self.min
+        # сравниваем месячные суммы: годовой оклад и почасовка иначе не сравнимы
+        monthly = self.monthly
+        low = monthly.min if monthly.min is not None else monthly.max
+        high = monthly.max if monthly.max is not None else monthly.min
         if minimum is not None and (low is None or low < minimum):
             return False
         if maximum is not None and (high is None or high > maximum):

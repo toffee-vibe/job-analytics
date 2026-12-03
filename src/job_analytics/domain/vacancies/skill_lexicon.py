@@ -89,6 +89,20 @@ _PATTERNS: dict[str, list[re.Pattern[str]]] = {
 _NOISY = {"Go", "ML", "REST", "Git", "SQL", "Java", "C#", "CSS", "NLP"}
 
 
+_CANONICAL = {
+    alias.casefold(): name
+    for name, aliases in LEXICON.items() for alias in (name, *aliases)
+}
+
+
+def canonical_skill(name: str) -> str:
+    """«Clickhouse», «PANDAS», «python» -> канонические «ClickHouse», «Pandas», «Python»."""
+    cleaned = (name or "").strip()
+    if not cleaned:
+        return cleaned
+    return _CANONICAL.get(cleaned.casefold(), cleaned)
+
+
 def extract_skills(text: str, limit: int = 20) -> list[str]:
     """Возвращает канонические названия навыков, упомянутых в тексте."""
     if not text:

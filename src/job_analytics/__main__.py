@@ -5,6 +5,7 @@ DEV_RELOAD=1 перезапускает сервер при изменении �
 from __future__ import annotations
 
 import os
+import secrets
 import threading
 from pathlib import Path
 
@@ -42,7 +43,7 @@ def build_app():
     app = create_app()
     setup_dishka(api_container, app)
     register_ui(app, ui_container)
-    ui.run_with(app, storage_secret="job-analytics")
+    ui.run_with(app, storage_secret=os.environ.get("UI_SECRET") or secrets.token_hex(16))
     return app
 
 

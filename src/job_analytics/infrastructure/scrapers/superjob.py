@@ -1,6 +1,12 @@
-import re
+"""Superjob: карточки выдачи разбираем через selectolax.
+
+Старые регулярки цеплялись за классы, которых больше нет (компания и город
+выходили пустыми), поэтому карточку читаем целиком.
+"""
 import time
 import urllib.parse
+
+from selectolax.lexbor import LexborHTMLParser
 
 from .common import finalize, fetch, parse_salary, strip_tags
 
@@ -8,43 +14,59 @@ NAME = "superjob.ru"
 BASE = "https://russia.superjob.ru"
 
 
+def parse_cards(html: str) -> list[dict]:
+    tree = LexborHTMLParser(html)
+    items = []
+    for card in tree.css("div.f-test-search-result-item"):
+        link = card.css_first("a[href*='/vakansii/']")
+        if link is None:
+            continue
+        href = BASE + (link.attributes.get("href") or "").split("?")[0]
+        title = strip_tags(link.text())
+        if not title or len(title) < 3:
+            continue
+        salary_node = card.css_first(".f-test-text-company-item-salary")
+        company_node = card.css_first(".f-test-text-vacancy-item-company-name")
+        city_node = None
+        for span in card.css("span._3aLuv"):
+            text = span.text(strip=True)
+            if not text or len(text) > 40:
+                continue
+            lowered = text.lower()
+            if lowered.startswith("ищем кандидата") or "избранное" in lowered:
+                continue
+            city_node = span  # последний подходящий — это город
+        salary_text = salary_node.text(strip=True) if salary_node else ""
+        lo, hi, cur = parse_salary(salary_text)
+        items.append({
+            "source": NAME, "url": href, "title": title,
+            "company": strip_tags(company_node.text()) if company_node else "",
+            "salary_min": lo, "salary_max": hi, "currency": cur,
+            "region": city_node.text(strip=True) if city_node else None,
+            "email": None, "description": "", "skills": [], "published_at": None,
+        })
+    return items
+
+
 def search(query, salary_from=None, exclude_no_salary=False, region=None,
            on_progress=None, max_pages=30, detail_limit=0):
-    items = []
+    items: list[dict] = []
+    seen: set[str] = set()
     for page in range(1, max_pages + 1):
         url = BASE + "/vacancy/search/?" + urllib.parse.urlencode({"keywords": query, "page": page})
         try:
-            h = fetch(url)
-        except Exception as e:
+            html = fetch(url)
+        except Exception as exc:  # noqa: BLE001
             if not items:
-                raise RuntimeError("%s недоступен: %s" % (NAME, e)) from e
+                raise RuntimeError("%s недоступен: %s" % (NAME, exc)) from exc
             break
-        anchors = list(re.finditer(
-            r'<a[^>]+href="(/vakansii/[^"]+\.html)"[^>]*>(.*?)</a>', h, re.S))
-        if not anchors:
-            break
-        before = len(items)
-        for idx, a in enumerate(anchors):
-            href = BASE + a.group(1).split("?")[0]
-            title = strip_tags(a.group(2))
-            if not title or len(title) < 3:
-                continue
-            end = anchors[idx + 1].start() if idx + 1 < len(anchors) else min(len(h), a.start() + 6000)
-            seg = h[a.end():end]
-            sal = re.search(r'f-test-text-company-item-salary[^>]*>(.*?)</span>', seg, re.S)
-            lo, hi, cur = parse_salary(strip_tags(sal.group(1)) if sal else "")
-            city = re.search(r'f-test-text-company-item-location[^>]*>(.*?)</span>', seg, re.S)
-            comp = re.search(r'f-test-text-company-item-employer[^>]*>(.*?)</a>', seg, re.S)
-            items.append({
-                "source": NAME, "url": href, "title": title,
-                "company": strip_tags(comp.group(1)) if comp else "",
-                "salary_min": lo, "salary_max": hi, "currency": cur,
-                "region": strip_tags(city.group(1)) if city else None,
-                "email": None, "description": "", "skills": [], "published_at": None,
-            })
+        page_items = [item for item in parse_cards(html) if item["url"] not in seen]
+        for item in page_items:
+            seen.add(item["url"])
+        items.extend(page_items)
         if on_progress:
             on_progress(len(items), "страница %d" % page)
-        if len(items) == before:
+        if not page_items:
             break
         time.sleep(0.25)
 

@@ -8,6 +8,11 @@ from selectolax.lexbor import LexborHTMLParser as HTMLParser
 from .common import EMAIL_RE, finalize, fetch, fetch_json, is_fresh, strip_tags
 
 
+def _blocked(html):
+    """hh вместо выдачи отдаёт капчу — это ошибка источника, а не «нет вакансий»."""
+    return "account/captcha" in html or "Подтвердите, что вы не робот" in html
+
+
 def total_from(html):
     """Счётчик «найдено N вакансий». Ищем по сырому HTML: в разметке число
     лежит внутри вложенных тегов и после очистки склеивается с соседним текстом."""
@@ -88,6 +93,9 @@ class Source:
                 if failures >= 3:
                     break
                 continue
+            if _blocked(html):
+                self.last_error = "hh показывает капчу"
+                break
             if total is None:
                 total = total_from(html)
             blocks = html.split('data-qa="vacancy-serp__vacancy"')
@@ -143,6 +151,9 @@ class Source:
         except Exception as exc:  # noqa: BLE001
             self.last_error = str(exc)
             return None
+        if _blocked(html):
+            self.last_error = "hh показывает капчу"
+            raise RuntimeError("hh.ru: капча вместо выдачи")
         return total_from(html)
 
     def _by_dates(self, base, seen, items, max_pages, budget, on_progress=None):
@@ -150,7 +161,8 @@ class Source:
         пересекаются. Нужно, когда даже разрез по профессии больше 2000."""
         declared = self._count(base) or 0
         used = 0
-        window = max(1, declared // 1500) if declared else 1
+        # окно в днях: держим примерно 1500 вакансий на окно, а не «наоборот»
+        window = max(1, min(30, 45_000 // max(declared, 1)))
         cursor = datetime.now(timezone.utc).date() + timedelta(days=1)
         empty = 0
         for _ in range(120 // window + 2):
@@ -280,7 +292,7 @@ def salary_from_block(block):
             cur = "EUR"
         elif "$" in tail_text or "USD" in tail_text.upper():
             cur = "USD"
-    nums = [int(n) for n in re.findall(r'<data value="(\d{4,})">', block)]
+    nums = [int(n) for n in re.findall(r'<data value="(\d{3,})">', block)]
     if not nums:
         return None, None, None
     start = block.find("<data value=")
