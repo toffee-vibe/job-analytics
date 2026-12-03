@@ -159,10 +159,13 @@ class Source:
     def _by_dates(self, base, seen, items, max_pages, budget, on_progress=None):
         """Режет запрос по датам публикации: текст и фильтры те же, окна не
         пересекаются. Нужно, когда даже разрез по профессии больше 2000."""
-        declared = self._count(base) or 0
         used = 0
-        # окно в днях: держим примерно 1500 вакансий на окно, а не «наоборот»
-        window = max(1, min(30, 45_000 // max(declared, 1)))
+        # ширину окна считаем по фактической плотности: меряем последние сутки
+        today = datetime.now(timezone.utc).date() + timedelta(days=1)
+        daily = self._count({**base,
+                             "date_from": self._fmt_day(today - timedelta(days=1)),
+                             "date_to": self._fmt_day(today)}) or 0
+        window = max(1, min(30, 1500 // max(daily, 1)))
         cursor = datetime.now(timezone.utc).date() + timedelta(days=1)
         empty = 0
         for _ in range(120 // window + 2):
@@ -172,12 +175,15 @@ class Source:
             window_base = dict(base)
             window_base["date_from"] = self._fmt_day(start_day)
             window_base["date_to"] = self._fmt_day(cursor)
-            u, _total, got = self._pages(window_base, seen, items, max_pages, budget - used)
+            u, window_total, got = self._pages(window_base, seen, items, max_pages,
+                                               budget - used)
             used += u
             if on_progress:
-                on_progress(len(items), "%s—%s: +%d, всего %d"
-                            % (self._fmt_day(start_day), self._fmt_day(cursor),
-                               got, len(items)))
+                note = "%s—%s: +%d, всего %d" % (self._fmt_day(start_day),
+                                                 self._fmt_day(cursor), got, len(items))
+                if window_total and window_total > max_pages * 20:
+                    note += " (окно больше потолка: %d)" % window_total
+                on_progress(len(items), note)
             if not got:
                 empty += 1
                 if empty >= 3:

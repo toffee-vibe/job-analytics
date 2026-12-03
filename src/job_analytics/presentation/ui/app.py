@@ -367,8 +367,12 @@ def register_ui(app, container) -> None:  # noqa: ANN001
             ).classes("w-full").props("dense")
             return
 
+        if not q:
+            ui.label("Введите запрос — анализ считается по всему собранному корпусу") \
+                .classes("text-sm opacity-70")
+            return
         view = queries().dispatch(SearchQuery(text=q, fields=inside, filters=filters))
-        if q and not view.count:
+        if not view.count:
             _auto_collect(container, queries, commands, q)
 
         with ui.row().classes("gap-4"):
