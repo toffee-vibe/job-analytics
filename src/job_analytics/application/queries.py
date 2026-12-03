@@ -8,7 +8,7 @@ from ..domain.vacancies.filters import AnalysisFilters
 from dataclasses import replace
 
 from .dto import AnalysisView, CollectionView, VacancyView
-from .ports import CollectionRepository, VacancyRepository
+from .ports import CollectionRepository, RateProvider, VacancyRepository
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,9 +43,11 @@ def search_terms(text: str) -> tuple[str, ...]:
 @dataclass(slots=True)
 class SearchAnalysisHandler:
     vacancies: VacancyRepository
+    rates: RateProvider
 
     def __call__(self, query: SearchQuery) -> AnalysisView:
         rows = self.vacancies.search(search_terms(query.text), query.fields)
+        rows = [v.with_rub_salary(self.rates) for v in rows]
         rows = [v for v in rows if query.filters.matches(v)]
         return AnalysisView.of(Analysis.build(rows))
 
@@ -60,9 +62,11 @@ class SearchLinksQuery:
 @dataclass(slots=True)
 class SearchLinksHandler:
     vacancies: VacancyRepository
+    rates: RateProvider
 
     def __call__(self, query: SearchLinksQuery) -> list[VacancyView]:
         rows = self.vacancies.search(search_terms(query.text), query.fields)
+        rows = [v.with_rub_salary(self.rates) for v in rows]
         rows = [v for v in rows if query.filters.matches(v)]
         return [VacancyView.of(v) for v in rows]
 
@@ -108,13 +112,15 @@ class CollectionAnalysisQuery:
 class CollectionAnalysisHandler:
     collections: CollectionRepository
     vacancies: VacancyRepository
+    rates: RateProvider
 
     def __call__(self, query: CollectionAnalysisQuery) -> AnalysisView | None:
         collection = self.collections.get(query.collection_id)
         if collection is None:
             return None
-        rows = [v for v in self.vacancies.by_collection(query.collection_id)
-                if query.filters.matches(v)]
+        rows = [v.with_rub_salary(self.rates)
+                for v in self.vacancies.by_collection(query.collection_id)]
+        rows = [v for v in rows if query.filters.matches(v)]
         view = CollectionView.of(collection, self.collections.count_vacancies(query.collection_id))
         result = AnalysisView.of(Analysis.build(rows), view)
         # самопроверка: какая доля вакансий с текстом реально содержит запрос
@@ -137,10 +143,12 @@ class CollectionLinksQuery:
 class CollectionLinksHandler:
     collections: CollectionRepository
     vacancies: VacancyRepository
+    rates: RateProvider
 
     def __call__(self, query: CollectionLinksQuery) -> list[VacancyView] | None:
         if self.collections.get(query.collection_id) is None:
             return None
-        rows = [v for v in self.vacancies.by_collection(query.collection_id)
-                if query.filters.matches(v)]
+        rows = [v.with_rub_salary(self.rates)
+                for v in self.vacancies.by_collection(query.collection_id)]
+        rows = [v for v in rows if query.filters.matches(v)]
         return [VacancyView.of(v) for v in rows]

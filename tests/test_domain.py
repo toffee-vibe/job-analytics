@@ -72,7 +72,8 @@ def test_fits_single_bound_uses_known_edge():
 def test_currency_parse():
     assert Currency.parse("rub") is Currency.RUB
     assert Currency.parse("") is Currency.RUB
-    assert Currency.parse("UZS") is Currency.OTHER
+    assert Currency.parse("UZS") is Currency.UZS
+    assert Currency.parse("XYZ") is Currency.OTHER
     assert Period.parse("hourly") is Period.UNKNOWN
 
 
@@ -210,6 +211,20 @@ def test_filters_ignore_empty_strings():
 def test_inverted_bounds_raise():
     with pytest.raises(DomainError):
         AnalysisFilters(salary_from=300_000, salary_to=100_000)
+
+
+def test_unknown_currency_never_passes_salary_filters():
+    money = Money(18_000_000, 20_000_000, Currency.OTHER)
+    assert not money.fits(1_000_000, None)
+    assert not money.fits(None, 1_000_000)
+    assert money.fits(None, None)
+
+
+def test_converted_money_passes_filters():
+    money = Money(18_000_000, 20_000_000, Currency.UZS).in_rub(0.0069)
+    assert money.currency is Currency.RUB
+    assert money.fits(100_000, None)
+    assert not money.fits(1_000_000, None)
 
 
 def test_only_with_salary():

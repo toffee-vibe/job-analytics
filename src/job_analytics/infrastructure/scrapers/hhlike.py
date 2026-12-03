@@ -271,7 +271,8 @@ class Source:
 
 def salary_from_block(block):
     cur = "RUB"
-    cm = re.search(r'<data value="(RUB|USD|EUR|KZT|BYN|UZS|GEL)">', block)
+    cm = re.search(r'<data value="(RUB|USD|EUR|KZT|BYN|UZS|GEL|AMD|AZN|KGS|UAH|RSD|TRY)">',
+                   block)
     if cm:
         cur = cm.group(1)
     else:

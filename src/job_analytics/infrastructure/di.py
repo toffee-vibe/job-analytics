@@ -16,6 +16,7 @@ from ..application.commands import (
 )
 from ..application.ports import (
     CollectionRepository,
+    RateProvider,
     SettingsRepository,
     TaskRunner,
     VacancyRepository,
@@ -43,6 +44,7 @@ from .persistence.sqlalchemy.repository import (
     SqlAlchemyVacancyRepository,
 )
 from .enrichment import EnrichmentWorker
+from .rates import RatesService
 from .runner import ThreadRunner
 from .scrapers.registry import SOURCES, available_sources
 
@@ -73,6 +75,10 @@ class StorageProvider(Provider):
     @provide(provides=SettingsRepository)
     def settings(self, engine: Engine) -> SqlAlchemySettingsRepository:
         return SqlAlchemySettingsRepository(engine)
+
+    @provide(provides=RateProvider)
+    def rates(self) -> RatesService:
+        return RatesService()
 
 
 class ApplicationProvider(Provider):
@@ -115,15 +121,18 @@ class ApplicationProvider(Provider):
         collections: CollectionRepository,
         vacancies: VacancyRepository,
         settings: SettingsRepository,
+        rates: RateProvider,
     ) -> QueryBus:
         bus = QueryBus()
         bus.register(ListCollections, ListCollectionsHandler(collections))
-        bus.register(CollectionAnalysisQuery, CollectionAnalysisHandler(collections, vacancies))
-        bus.register(CollectionLinksQuery, CollectionLinksHandler(collections, vacancies))
+        bus.register(CollectionAnalysisQuery,
+                     CollectionAnalysisHandler(collections, vacancies, rates))
+        bus.register(CollectionLinksQuery,
+                     CollectionLinksHandler(collections, vacancies, rates))
         bus.register(TelegramSettingsQuery, TelegramSettingsHandler(settings))
-        bus.register(SearchQuery, SearchAnalysisHandler(vacancies))
+        bus.register(SearchQuery, SearchAnalysisHandler(vacancies, rates))
         bus.register(FacetsQuery, FacetsHandler(vacancies))
-        bus.register(SearchLinksQuery, SearchLinksHandler(vacancies))
+        bus.register(SearchLinksQuery, SearchLinksHandler(vacancies, rates))
         return bus
 
     @provide

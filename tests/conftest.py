@@ -7,6 +7,20 @@ from job_analytics.infrastructure.persistence.sqlalchemy.repository import (
 )
 
 
+class FakeRates:
+    """Курсы для тестов: фиксированные, без сети."""
+
+    RATES = {"USD": 90.0, "EUR": 100.0, "UZS": 0.007, "KZT": 0.18, "RSD": 0.77}
+
+    def rub_rate(self, currency):
+        return 1.0 if currency.value == "RUB" else self.RATES.get(currency.value)
+
+
+@pytest.fixture
+def rates():
+    return FakeRates()
+
+
 @pytest.fixture
 def engine(tmp_path):
     return make_engine(str(tmp_path / "test.db"))

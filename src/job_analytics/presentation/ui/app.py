@@ -315,7 +315,8 @@ def register_ui(app, container) -> None:  # noqa: ANN001
             .classes("text-xs opacity-60")
         coverage = (f"навыки: {view.with_skills} из {view.count} — остальные догружаются в фоне"
                     if view.with_skills < view.count else "навыки: все вакансии разобраны")
-        ui.label(coverage).classes("text-xs opacity-60")
+        ui.label(coverage + " · валюта пересчитана в рубли по курсу ЦБ") \
+            .classes("text-xs opacity-60")
 
         with ui.row().classes("w-full gap-4 items-start"):
             with ui.card().classes("flex-1"):

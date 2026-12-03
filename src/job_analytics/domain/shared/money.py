@@ -15,7 +15,15 @@ class Currency(str, Enum):
     EUR = "EUR"
     RSD = "RSD"
     TRY = "TRY"
-    OTHER = "OTHER"  # UZS, KZT и прочее: в рублёвую статистику не идут
+    UZS = "UZS"
+    KZT = "KZT"
+    BYN = "BYN"
+    GEL = "GEL"
+    AMD = "AMD"
+    AZN = "AZN"
+    KGS = "KGS"
+    UAH = "UAH"
+    OTHER = "OTHER"  # не распознали: в рублёвую статистику не идёт
 
     @classmethod
     def parse(cls, value: str | None) -> "Currency":
@@ -28,7 +36,9 @@ class Currency(str, Enum):
 
     @property
     def symbol(self) -> str:
-        return {"RUB": "₽", "USD": "$", "EUR": "€", "RSD": "RSD", "TRY": "₺"}.get(self.value, "")
+        return {"RUB": "₽", "USD": "$", "EUR": "€", "RSD": "RSD", "TRY": "₺",
+                "UZS": "сум", "KZT": "₸", "GEL": "₾", "AMD": "֏", "AZN": "₼",
+                "KGS": "сом", "UAH": "₴", "BYN": "Br"}.get(self.value, "")
 
 
 class Period(str, Enum):
@@ -113,6 +123,9 @@ class Money:
         при фильтре «до 500» в максимуме всплывала бы вилка 450–700."""
         if self.is_empty:
             return minimum is None and maximum is None
+        if (minimum is not None or maximum is not None)                 and self.currency is not Currency.RUB:
+            # валюта без курса: сравнивать её числа с рублями нельзя
+            return False
         low = self.min if self.min is not None else self.max
         high = self.max if self.max is not None else self.min
         if minimum is not None and (low is None or low < minimum):
@@ -120,6 +133,17 @@ class Money:
         if maximum is not None and (high is None or high > maximum):
             return False
         return True
+
+    def in_rub(self, rate: float) -> "Money":
+        """Пересчёт вилки в рубли по курсу «сколько рублей за единицу»."""
+        if self.currency is Currency.RUB or rate <= 0:
+            return self
+        return Money(
+            min=round(self.min * rate) if self.min is not None else None,
+            max=round(self.max * rate) if self.max is not None else None,
+            currency=Currency.RUB,
+            period=self.period,
+        )
 
     @classmethod
     def none(cls) -> "Money":

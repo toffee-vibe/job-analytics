@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Iterable
 
@@ -135,6 +135,15 @@ class Vacancy:
         company = " ".join(self.company.name.lower().split())
         city = " ".join((self.region or "").split(",")[0].lower().split())
         return "|".join(part for part in (company, title, city) if part) or self.url
+
+    def with_rub_salary(self, rates) -> "Vacancy":  # noqa: ANN001
+        """Копия с зарплатой в рублях. Незнакомую валюту оставляем как есть."""
+        if self.salary.is_empty or self.salary.currency is Currency.RUB:
+            return self
+        rate = rates.rub_rate(self.salary.currency)
+        if not rate:
+            return self
+        return replace(self, salary=self.salary.in_rub(rate))
 
     def merge(self, other: "Vacancy") -> "Vacancy":
         """Склеивает дубль: навыки объединяются, остальное берётся где полнее."""

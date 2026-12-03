@@ -46,7 +46,7 @@ def test_delete_is_cascading(collections, vacancies, sample):
     assert not collections.delete(999_999)
 
 
-def test_queries(collections, vacancies, sample):
+def test_queries(collections, vacancies, sample, rates):
     vacancies.save_many(sample.id, [
         Vacancy(source="hh.ru", url="https://hh.ru/vacancy/3", title="Python",
                 salary=Money(200_000, 300_000), skills=Skills.parse(["Python", "C++"])),
@@ -56,28 +56,28 @@ def test_queries(collections, vacancies, sample):
     listing = ListCollectionsHandler(collections)(ListCollections())
     assert len(listing) == 1 and listing[0].found == 2
 
-    analysis = CollectionAnalysisHandler(collections, vacancies)(
+    analysis = CollectionAnalysisHandler(collections, vacancies, rates)(
         CollectionAnalysisQuery(sample.id, AnalysisFilters(excluded_skills=("C++",))))
     assert analysis.count == 1
     assert analysis.salary["median"] == 125_000
 
-    links = CollectionLinksHandler(collections, vacancies)(
+    links = CollectionLinksHandler(collections, vacancies, rates)(
         CollectionLinksQuery(sample.id, AnalysisFilters(skills=("C++",))))
     assert len(links) == 1 and "hh.ru" in links[0].url
 
 
-def test_duplicates_merged_in_analysis_but_kept_in_links(collections, vacancies, sample):
+def test_duplicates_merged_in_analysis_but_kept_in_links(collections, vacancies, sample, rates):
     vacancies.save_many(sample.id, [
         Vacancy(source="hh.ru", url="https://hh.ru/vacancy/10", title="Python",
                 company=Company("Сбер"), skills=Skills.parse(["Python"])),
         Vacancy(source="zarplata.ru", url="https://zarplata.ru/vacancy/10", title="Python",
                 company=Company("сбер"), skills=Skills.parse(["Docker"])),
     ])
-    analysis = CollectionAnalysisHandler(collections, vacancies)(
+    analysis = CollectionAnalysisHandler(collections, vacancies, rates)(
         CollectionAnalysisQuery(sample.id, AnalysisFilters()))
     assert analysis.count == 1 and analysis.duplicates == 1
     assert {s["name"] for s in analysis.skills} == {"Python", "Docker"}
 
-    links = CollectionLinksHandler(collections, vacancies)(
+    links = CollectionLinksHandler(collections, vacancies, rates)(
         CollectionLinksQuery(sample.id, AnalysisFilters()))
     assert len(links) == 2
