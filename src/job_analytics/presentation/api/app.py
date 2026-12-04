@@ -25,7 +25,6 @@ from ...application.queries import (
     TelegramSettingsQuery,
 )
 from ... import __version__
-from ...application.ports import CollectionRepository
 from ...domain.errors import DomainError
 from ...domain.vacancies.collection import Region
 from ...domain.vacancies.filters import AnalysisFilters
