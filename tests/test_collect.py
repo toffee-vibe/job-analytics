@@ -99,3 +99,40 @@ def test_old_vacancies_are_dropped():
     old["published_at"] = (datetime.now(timezone.utc) - timedelta(days=400)).isoformat()
     collection, vacancies = run({"hh": FakeSource("hh", "hh.ru", [old])}, ["hh"])
     assert vacancies.by_collection(collection.id) == []
+
+
+
+def test_delete_cancels_running_collection():
+    from job_analytics.application.cancellation import CancellationRegistry
+    from job_analytics.application.commands import DeleteCollection, DeleteCollectionHandler
+
+    registry = CancellationRegistry()
+    collections = FakeCollections()
+    collection = collections.add(Collection(query="python", sources=("hh",)))
+    collection.start()
+    collections.save(collection)
+
+    handler = DeleteCollectionHandler(collections, registry)
+    assert handler(DeleteCollection(collection.id)) is True
+    assert registry.is_cancelled(collection.id)
+    assert collections.get(collection.id) is None
+
+
+def test_cancelled_job_writes_nothing():
+    from job_analytics.application.cancellation import CancellationRegistry
+
+    registry = CancellationRegistry()
+    vacancies = FakeVacancies()
+    collections = FakeCollections(vacancies.rows)
+    collection = collections.add(Collection(query="python", sources=("hh",)))
+    registry.cancel(collection.id)
+
+    job = CollectVacancies(collections, vacancies,
+                           {"hh": FakeSource("hh", "hh.ru", [raw("https://x/1")])},
+                           cancellation=registry)
+    job(collection.id)
+
+    assert vacancies.rows == []
+    assert collections.get(collection.id) is None
+    assert not registry.is_cancelled(collection.id)  # флаг снят после подчистки
+

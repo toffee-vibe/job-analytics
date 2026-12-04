@@ -100,17 +100,12 @@ class SqlAlchemyCollectionRepository:
         return result
 
     def delete(self, collection_id: int) -> bool:
-        """Удаляет сбор и его вакансии. Идущий сбор удалять нельзя."""
+        """Удаляет сбор и его вакансии — в том числе идущий: работу остановит отмена."""
         with self._engine.begin() as conn:
             conn.exec_driver_sql("BEGIN IMMEDIATE")
-            result = conn.execute(
-                delete(collections)
-                .where(collections.c.id == collection_id)
-                .where(collections.c.status != CollectionStatus.RUNNING.value))
-            if not result.rowcount:
-                return False
+            result = conn.execute(delete(collections).where(collections.c.id == collection_id))
             conn.execute(delete(vacancies).where(vacancies.c.collection_id == collection_id))
-            return True
+            return bool(result.rowcount)
 
     def has_running(self) -> bool:
         with self._engine.connect() as conn:

@@ -167,11 +167,8 @@ def create_app() -> FastAPI:
 
     @api.delete("/collections/{collection_id}")
     @inject
-    async def remove(collection_id: int, bus: FromDishka[CommandBus],
-                     collections: FromDishka[CollectionRepository]) -> dict:
+    async def remove(collection_id: int, bus: FromDishka[CommandBus]) -> dict:
         if not bus.dispatch(DeleteCollection(collection_id)):
-            if collections.get(collection_id) is not None:
-                raise HTTPException(status_code=409, detail="сбор ещё идёт")
             raise HTTPException(status_code=404, detail="сбор не найден")
         return {"deleted": collection_id}
 

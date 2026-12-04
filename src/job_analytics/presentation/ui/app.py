@@ -223,10 +223,7 @@ def register_ui(app, container) -> None:  # noqa: ANN001
                 
 
         def _remove(collection_id: int) -> None:
-            if not commands().dispatch(DeleteCollection(collection_id)):
-                ui.notify("Идущий сбор удалить нельзя — дождитесь окончания",
-                          type="warning")
-                return
+            commands().dispatch(DeleteCollection(collection_id))
             collection_list.refresh()
 
         def _retry(item) -> None:  # noqa: ANN001

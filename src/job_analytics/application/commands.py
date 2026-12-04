@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..domain.vacancies.collection import Collection, Region
+from .cancellation import CancellationRegistry
 from .collect import CollectVacancies
 from .ports import CollectionRepository, TaskRunner
 
@@ -63,6 +64,10 @@ class DeleteCollection:
 @dataclass(slots=True)
 class DeleteCollectionHandler:
     collections: CollectionRepository
+    cancellation: CancellationRegistry | None = None
 
     def __call__(self, command: DeleteCollection) -> bool:
+        if self.cancellation is not None:
+            # сначала просим сбор остановиться, чтобы он не дописал вакансии
+            self.cancellation.cancel(command.collection_id)
         return self.collections.delete(command.collection_id)

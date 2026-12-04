@@ -5,6 +5,7 @@ from dishka import Provider, Scope, provide
 from sqlalchemy import Engine
 
 from ..application.bus import CommandBus, QueryBus
+from ..application.cancellation import CancellationRegistry
 from ..application.collect import CollectVacancies
 from ..application.commands import (
     DeleteCollection,
@@ -89,6 +90,10 @@ class ApplicationProvider(Provider):
         return ThreadRunner()
 
     @provide
+    def cancellation(self) -> CancellationRegistry:
+        return CancellationRegistry()
+
+    @provide
     def sources(self) -> dict:
         return SOURCES
 
@@ -99,8 +104,10 @@ class ApplicationProvider(Provider):
 
     @provide
     def collect(self, collections: CollectionRepository, vacancies: VacancyRepository,
-                settings: SettingsRepository) -> CollectVacancies:
-        return CollectVacancies(collections, vacancies, SOURCES, settings)
+                settings: SettingsRepository,
+                cancellation: CancellationRegistry) -> CollectVacancies:
+        return CollectVacancies(collections, vacancies, SOURCES, settings,
+                                cancellation=cancellation)
 
     @provide
     def command_bus(
@@ -109,10 +116,11 @@ class ApplicationProvider(Provider):
         runner: TaskRunner,
         collect: CollectVacancies,
         settings: SettingsRepository,
+        cancellation: CancellationRegistry,
     ) -> CommandBus:
         bus = CommandBus()
         bus.register(StartCollection, StartCollectionHandler(collections, runner, collect))
-        bus.register(DeleteCollection, DeleteCollectionHandler(collections))
+        bus.register(DeleteCollection, DeleteCollectionHandler(collections, cancellation))
         bus.register(UpdateTelegramSettings, UpdateTelegramSettingsHandler(settings))
         return bus
 

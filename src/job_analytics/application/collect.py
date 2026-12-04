@@ -20,12 +20,25 @@ class CollectVacancies:
         sources: dict[str, JobSource],
         settings: object | None = None,
         max_age_days: int = MAX_AGE_DAYS,
+        cancellation: object | None = None,
     ) -> None:
         self._collections = collections
         self._vacancies = vacancies
         self._sources = sources
         self._settings = settings
         self._max_age = timedelta(days=max_age_days)
+        self._cancellation = cancellation
+
+    def _cancelled(self, collection_id: int) -> bool:
+        return bool(self._cancellation and self._cancellation.is_cancelled(collection_id))
+
+    def _abandon(self, collection_id: int) -> None:
+        """Сбор удалили: убираем то, что успело записаться, и снимаем флаг."""
+        try:
+            self._collections.delete(collection_id)
+        finally:
+            if self._cancellation is not None:
+                self._cancellation.clear(collection_id)
 
     def _telegram_settings(self) -> tuple[tuple[str, ...], dict | None]:
         if self._settings is None:
@@ -41,6 +54,9 @@ class CollectVacancies:
         return parsed_channels, parsed_template
 
     def __call__(self, collection_id: int) -> None:
+        if self._cancelled(collection_id):
+            self._abandon(collection_id)
+            return
         collection = self._collections.get(collection_id)
         if collection is None:
             return
@@ -54,6 +70,9 @@ class CollectVacancies:
         now = datetime.now(timezone.utc)
         try:
             for key in collection.sources:
+                if self._cancelled(collection_id):
+                    self._abandon(collection_id)
+                    return  # сбор удалили — не пишем ничего
                 source = self._sources.get(key)
                 if source is None:
                     errors.append(f"{key}: площадка не найдена")
@@ -91,6 +110,9 @@ class CollectVacancies:
                     for vacancy in (Vacancy.from_raw(item) for item in raw)
                     if vacancy is not None and vacancy.is_fresh(now, self._max_age)
                 ]
+                if self._cancelled(collection_id):
+                    self._abandon(collection_id)
+                    return
                 added = self._vacancies.save_many(collection_id, fresh)
                 collection.report(f"{source.name}: +{added}, всего {self._collections.count_vacancies(collection_id)}")
                 self._collections.save(collection)
@@ -100,6 +122,10 @@ class CollectVacancies:
                 self._collections.save(collection)
             except Exception:  # noqa: BLE001
                 pass
+            return
+
+        if self._cancelled(collection_id):
+            self._abandon(collection_id)
             return
 
         try:
